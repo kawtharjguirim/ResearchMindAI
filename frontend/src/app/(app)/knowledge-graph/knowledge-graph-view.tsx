@@ -1,16 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Badge, btnPrimary, btnSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
 import {
-  documentHref,
   ENTITY_TYPES,
   knowledgeApi,
   type EntityType,
-  type GraphEdge,
   type GraphStats,
   type GraphView,
   type Job,
@@ -18,43 +15,23 @@ import {
   type Verification,
 } from "@/lib/knowledge";
 import { videoApi, type Source } from "@/lib/video";
+import { GraphExplorer, SourceLink, TYPE_TONE } from "./graph-explorer";
 
 const POLL_MS = 3000;
+const DOUBLONS = /(\d+) (?:already known|déjà connues)/;
+const REJETEES = /(\d+) (?:rejected|rejetées)/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const TYPE_TONE: Record<EntityType, Tone> = { Method: "violet", Dataset: "blue", Result: "green", Concept: "orange" };
-const TYPE_COLOR: Record<EntityType | "Document", string> = {
-  Document: "#667085",
-  Method: "#7A5AF8",
-  Dataset: "#4E6EFF",
-  Result: "#12B76A",
-  Concept: "#F79009",
-};
 const VERIFICATION: Record<Verification, [string, Tone]> = {
   VERIFIED: ["Verified", "green"],
   NEEDS_REVIEW: ["Needs review", "orange"],
   REJECTED: ["Rejected", "red"],
 };
 
-// Nombre lu dans le résumé de la tâche (ex. « 4 déjà connues »), ou null s'il n'y figure pas.
+// Nombre lu dans le résumé de la tâche (ex. « 4 already known »), ou null s'il n'y figure pas.
 function compte(message: string | undefined, motif: RegExp): number | null {
   const m = message ? motif.exec(message) : null;
   return m ? Number(m[1]) : null;
-}
-
-function SourceLink({ documentKey, title, location }: { documentKey: string; title: string; location?: string }) {
-  const lien = documentHref(documentKey);
-  const texte = `${title}${location ? ` · ${location}` : ""}`;
-  if (!lien) return <span>{texte}</span>;
-  return lien.external ? (
-    <a href={lien.href} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline dark:text-primary-300">
-      {texte}
-    </a>
-  ) : (
-    <Link href={lien.href} className="text-primary-600 hover:underline dark:text-primary-300">
-      {texte}
-    </Link>
-  );
 }
 
 // ---------- Statistiques ----------
@@ -200,7 +177,7 @@ function AgentsPanel({ job, pending, onStart }: { job: Job | null; pending: Prop
               <span className="font-medium">{n}</span>
             </p>
           ))}
-          {compte(job?.message, /(\d+) déjà connues/) !== null && <p>Duplicates skipped: {compte(job?.message, /(\d+) déjà connues/)}</p>}
+          {compte(job?.message, DOUBLONS) !== null && <p>Duplicates skipped: {compte(job?.message, DOUBLONS)}</p>}
         </AgentCard>
         <AgentCard title="Verification Agent" icon="shield" state={review ? `${review} to review` : "Up to date"} tone={review ? "orange" : "green"}>
           <p className="flex justify-between">
@@ -211,10 +188,10 @@ function AgentsPanel({ job, pending, onStart }: { job: Job | null; pending: Prop
             <span>Needs review</span>
             <span className="font-medium">{review}</span>
           </p>
-          {compte(job?.message, /(\d+) rejetées/) !== null && (
+          {compte(job?.message, REJETEES) !== null && (
             <p className="flex justify-between">
               <span>Rejected in the last run</span>
-              <span className="font-medium">{compte(job?.message, /(\d+) rejetées/)}</span>
+              <span className="font-medium">{compte(job?.message, REJETEES)}</span>
             </p>
           )}
         </AgentCard>
@@ -303,96 +280,10 @@ function ReviewList({ pending, onDecide }: { pending: Proposal[] | null; onDecid
 // ---------- Graphe ----------
 
 function GraphPanel({ view, error }: { view: GraphView | null; error: string }) {
-  const [types, setTypes] = useState<EntityType[]>([...ENTITY_TYPES]);
-  const [selected, setSelected] = useState<string | null>(null);
-
-  const { docs, entities, edges } = useMemo(() => {
-    const visibles = (view?.nodes ?? []).filter((n) => n.type === "Document" || types.includes(n.type as EntityType));
-    const ids = new Set(visibles.map((n) => n.id));
-    const liens = (view?.edges ?? []).filter((e) => ids.has(e.source) && ids.has(e.target));
-    const relies = new Set(liens.flatMap((e) => [e.source, e.target]));
-    return {
-      docs: visibles.filter((n) => n.type === "Document" && relies.has(n.id)),
-      entities: visibles.filter((n) => n.type !== "Document").sort((a, b) => a.type.localeCompare(b.type) || a.label.localeCompare(b.label)),
-      edges: liens,
-    };
-  }, [view, types]);
-
   if (error) return <p className="mt-6 text-sm text-error-500">{error}</p>;
   if (view === null) return <div className="mt-4 h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />;
   if (view.nodes.length === 0) return <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">The graph is empty: approve proposals to add entities and their sources.</p>;
-
-  const ROW = 30;
-  const height = Math.max(docs.length, entities.length) * ROW + 40;
-  const pos = new Map<string, { x: number; y: number }>();
-  docs.forEach((n, i) => pos.set(n.id, { x: 200, y: 30 + i * ROW + (entities.length > docs.length ? ((entities.length - docs.length) * ROW) / 2 : 0) }));
-  entities.forEach((n, i) => pos.set(n.id, { x: 560, y: 30 + i * ROW }));
-  const label = (s: string) => (s.length > 32 ? `${s.slice(0, 31)}…` : s);
-  const detail: GraphEdge[] = selected ? edges.filter((e) => e.source === selected || e.target === selected) : [];
-  const nom = (id: string) => view.nodes.find((n) => n.id === id)?.label ?? id;
-
-  return (
-    <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
-      <div className={`${card} overflow-auto p-4`}>
-        <div className="mb-3 flex flex-wrap gap-2">
-          {ENTITY_TYPES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTypes((l) => (l.includes(t) ? l.filter((x) => x !== t) : [...l, t]))}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${types.includes(t) ? "border-gray-300 text-gray-800 dark:border-white/20 dark:text-white/90" : "border-gray-100 text-gray-400 line-through dark:border-white/5"}`}
-            >
-              <span className="size-2 rounded-full" style={{ background: TYPE_COLOR[t] }} />
-              {t}
-            </button>
-          ))}
-        </div>
-        <svg width="780" height={height} role="img" aria-label="Validated knowledge graph">
-          {edges.map((e, i) => {
-            const a = pos.get(e.source)!;
-            const b = pos.get(e.target)!;
-            const actif = selected === e.source || selected === e.target;
-            return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={actif ? "#7A5AF8" : "#D0D5DD"} strokeWidth={actif ? 1.8 : 1} />;
-          })}
-          {[...docs, ...entities].map((n) => {
-            const p = pos.get(n.id)!;
-            const doc = n.type === "Document";
-            return (
-              <g key={n.id} onClick={() => setSelected(n.id === selected ? null : n.id)} className="cursor-pointer">
-                <circle cx={p.x} cy={p.y} r={selected === n.id ? 8 : 6} fill={TYPE_COLOR[n.type]} />
-                <text x={doc ? p.x - 12 : p.x + 12} y={p.y + 4} textAnchor={doc ? "end" : "start"} fontSize="12" className="fill-gray-700 dark:fill-gray-300">
-                  {label(n.label)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-      <div className={`${card} p-5`}>
-        {selected ? (
-          <>
-            <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">{nom(selected)}</h3>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{detail.length} relation(s), each with its evidence</p>
-            <ul className="mt-3 space-y-3">
-              {detail.map((e, i) => (
-                <li key={i} className="text-sm">
-                  <p className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                    {nom(e.source)} — {e.relation} → {nom(e.target)}
-                  </p>
-                  <blockquote className="mt-1 border-l-2 border-primary-200 pl-3 text-gray-600 dark:border-primary-500/40 dark:text-gray-300">« {e.phrase} »</blockquote>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    <SourceLink documentKey={e.document_key} title={nom(e.source)} location={e.location} />
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Click a document or an entity to see its relations and the sentences that support them.</p>
-        )}
-      </div>
-    </div>
-  );
+  return <GraphExplorer view={view} />;
 }
 
 // ---------- Page ----------
@@ -418,7 +309,7 @@ export function KnowledgeGraphView() {
       setStatsError((err as Error).message);
     }
     try {
-      setView(await knowledgeApi.view());
+      setView(await knowledgeApi.view(1000));
       setViewError("");
     } catch (err) {
       setViewError((err as Error).message);

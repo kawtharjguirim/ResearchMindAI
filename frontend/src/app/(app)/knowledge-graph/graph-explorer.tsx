@@ -1,0 +1,613 @@
+"use client";
+
+// Exploration interactive du graphe validé : placement par forces, zoom et déplacement, filtres,
+// recherche, et panneau de détails qui montre la phrase exacte justifiant chaque relation.
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Icon } from "@/components/icons";
+import { Badge, card, inputPill, type Tone } from "@/components/ui";
+import { forceLayout, type Point } from "@/lib/graph-layout";
+import { documentHref, ENTITY_TYPES, type EntityType, type GraphNode, type GraphView } from "@/lib/knowledge";
+
+export const TYPE_TONE: Record<EntityType, Tone> = { Method: "violet", Dataset: "blue", Result: "green", Concept: "orange" };
+const TYPE_COLOR: Record<EntityType, string> = { Method: "#7A5AF8", Dataset: "#4E6EFF", Result: "#12B76A", Concept: "#F79009" };
+
+type Kind = "paper" | "source";
+const KINDS: Kind[] = ["paper", "source"];
+const KIND_LABEL: Record<Kind, string> = { paper: "Corpus articles", source: "My sources" };
+const KIND_COLOR: Record<Kind, string> = { paper: "#667085", source: "#0BA5EC" };
+const KIND_SINGULAR: Record<Kind, string> = { paper: "Corpus article", source: "Your source" };
+const RELATION_LABEL: Record<string, string> = { USES: "uses", EVALUATES: "evaluates", MENTIONS: "mentions" };
+
+const ZOOM_MIN = 0.1;
+const ZOOM_MAX = 4;
+const ZOOM_LABELS = 1.4; // à partir de ce zoom, tous les noms sont affichés
+const MAX_RESULTS = 8;
+
+type Evidence = { phrase: string; location: string; documentKey: string; date: string };
+type Edge = { key: string; source: string; target: string; relation: string; evidences: Evidence[] };
+type Transform = { k: number; x: number; y: number };
+type Gesture = { kind: "pan"; x0: number; y0: number; t0: Transform; moved: boolean } | { kind: "node"; id: string; x0: number; y0: number; moved: boolean };
+
+const isDoc = (n: GraphNode) => n.type === "Document";
+const kindOf = (n: GraphNode): Kind => (n.document_key?.startsWith("corpus:") ? "paper" : "source");
+const colorOf = (n: GraphNode) => (isDoc(n) ? KIND_COLOR[kindOf(n)] : TYPE_COLOR[n.type as EntityType]);
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const shorten = (s: string, max = 28) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+// Lien vers le document d'origine (source importée ou article arXiv).
+export function SourceLink({ documentKey, title, location }: { documentKey: string; title: string; location?: string }) {
+  const lien = documentHref(documentKey);
+  const texte = `${title}${location ? ` · ${location}` : ""}`;
+  if (!lien) return <span>{texte}</span>;
+  return lien.external ? (
+    <a href={lien.href} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline dark:text-primary-300">
+      {texte}
+    </a>
+  ) : (
+    <Link href={lien.href} className="text-primary-600 hover:underline dark:text-primary-300">
+      {texte}
+    </Link>
+  );
+}
+
+// Zoom de facteur f autour du point (mx, my) de l'écran.
+function zoomAround(t: Transform, mx: number, my: number, f: number): Transform {
+  const k = clamp(t.k * f, ZOOM_MIN, ZOOM_MAX);
+  return { k, x: mx - ((mx - t.x) * k) / t.k, y: my - ((my - t.y) * k) / t.k };
+}
+
+// Cadrage qui fait tenir tous les points dans la zone (w × h).
+function fitTransform(points: Point[], w: number, h: number): Transform | null {
+  if (!w || !h || points.length === 0) return null;
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const marge = 70;
+  const k = clamp(Math.min((w - 2 * marge) / Math.max(x1 - x0, 1), (h - 2 * marge) / Math.max(y1 - y0, 1)), ZOOM_MIN, 1.5);
+  return { k, x: w / 2 - (k * (x0 + x1)) / 2, y: h / 2 - (k * (y0 + y1)) / 2 };
+}
+
+function Toggle({ on, color, label, count, onClick }: { on: boolean; color: string; label: string; count: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${on ? "border-gray-300 text-gray-800 dark:border-white/20 dark:text-white/90" : "border-gray-100 text-gray-400 line-through dark:border-white/5"}`}
+    >
+      <span className="size-2 rounded-full" style={{ background: color }} />
+      {label}
+      <span className="text-gray-400">{count}</span>
+    </button>
+  );
+}
+
+export function GraphExplorer({ view }: { view: GraphView }) {
+  const [types, setTypes] = useState<EntityType[]>([...ENTITY_TYPES]);
+  const [kinds, setKinds] = useState<Kind[]>([...KINDS]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [t, setT] = useState<Transform>({ k: 1, x: 0, y: 0 });
+  const [dragged, setDragged] = useState<Record<string, Point>>({});
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const boxRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+
+  const byId = useMemo(() => new Map(view.nodes.map((n) => [n.id, n])), [view]);
+
+  // Une seule arête par (document, relation, entité), avec toutes ses phrases justificatives.
+  const allEdges = useMemo(() => {
+    const m = new Map<string, Edge>();
+    for (const e of view.edges) {
+      const key = `${e.source}|${e.relation}|${e.target}`;
+      const edge = m.get(key) ?? { key, source: e.source, target: e.target, relation: e.relation, evidences: [] };
+      if (!edge.evidences.some((v) => v.phrase === e.phrase && v.location === e.location)) {
+        edge.evidences.push({ phrase: e.phrase, location: e.location, documentKey: e.document_key, date: e.date ?? "" });
+      }
+      m.set(key, edge);
+    }
+    return [...m.values()];
+  }, [view]);
+
+  // Graphe visible : arêtes dont les deux extrémités passent les filtres, et leurs nœuds.
+  const { nodes, edges } = useMemo(() => {
+    const garde = (n: GraphNode | undefined) => !!n && (isDoc(n) ? kinds.includes(kindOf(n)) : types.includes(n.type as EntityType));
+    const edges = allEdges.filter((e) => garde(byId.get(e.source)) && garde(byId.get(e.target)));
+    const ids = new Set(edges.flatMap((e) => [e.source, e.target]));
+    return { nodes: view.nodes.filter((n) => ids.has(n.id)), edges };
+  }, [allEdges, byId, types, kinds, view]);
+
+  const layout = useMemo(() => forceLayout(nodes.map((n) => n.id), edges.map((e) => [e.source, e.target] as [string, string])), [nodes, edges]);
+  const pos = (id: string): Point => dragged[id] ?? layout.get(id) ?? { x: 0, y: 0 };
+
+  const neighbors = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const e of edges) {
+      if (!m.has(e.source)) m.set(e.source, new Set());
+      if (!m.has(e.target)) m.set(e.target, new Set());
+      m.get(e.source)!.add(e.target);
+      m.get(e.target)!.add(e.source);
+    }
+    return m;
+  }, [edges]);
+  const degree = (id: string) => neighbors.get(id)?.size ?? 0;
+
+  // Taille de la zone de dessin.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setSize({ w: entry.contentRect.width, h: entry.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Nouveau placement (données ou filtres) : on oublie les nœuds déplacés à la main et on recadre.
+  useEffect(() => {
+    setDragged({});
+    const cadre = fitTransform([...layout.values()], size.w, size.h);
+    if (cadre) setT(cadre);
+  }, [layout, size.w, size.h]);
+
+  // Ctrl (ou Cmd) + molette : zoom. La molette seule fait défiler la page, comme ailleurs.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      setT((t) => zoomAround(t, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.002)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const sel = selected && neighbors.has(selected) ? selected : null; // nœud masqué par un filtre : plus sélectionné
+  const focus = useMemo(() => (sel ? new Set([sel, ...(neighbors.get(sel) ?? [])]) : null), [sel, neighbors]);
+
+  // Sélection depuis la recherche ou le panneau : le nœud est centré.
+  function select(id: string | null, center = false) {
+    setSelected(id);
+    if (!id || !center || !size.w) return;
+    const p = pos(id);
+    setT((t) => {
+      const k = Math.max(t.k, 1);
+      return { k, x: size.w / 2 - p.x * k, y: size.h / 2 - p.y * k };
+    });
+  }
+
+  function fit() {
+    const cadre = fitTransform(nodes.map((n) => pos(n.id)), size.w, size.h);
+    if (cadre) setT(cadre);
+  }
+
+  // ---------- Gestes : déplacer la vue, déplacer un nœud, cliquer ----------
+
+  function onBackgroundDown(e: ReactPointerEvent<SVGSVGElement>) {
+    gesture.current = { kind: "pan", x0: e.clientX, y0: e.clientY, t0: t, moved: false };
+    svgRef.current?.setPointerCapture(e.pointerId);
+  }
+
+  function onNodeDown(e: ReactPointerEvent<SVGGElement>, id: string) {
+    e.stopPropagation();
+    gesture.current = { kind: "node", id, x0: e.clientX, y0: e.clientY, moved: false };
+    svgRef.current?.setPointerCapture(e.pointerId);
+  }
+
+  function onMove(e: ReactPointerEvent<SVGSVGElement>) {
+    const g = gesture.current;
+    if (!g) return;
+    const dx = e.clientX - g.x0;
+    const dy = e.clientY - g.y0;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return; // petit tremblement : reste un clic
+    g.moved = true;
+    if (g.kind === "pan") {
+      setT({ ...g.t0, x: g.t0.x + dx, y: g.t0.y + dy });
+    } else {
+      const r = svgRef.current!.getBoundingClientRect();
+      const p = { x: (e.clientX - r.left - t.x) / t.k, y: (e.clientY - r.top - t.y) / t.k };
+      setDragged((d) => ({ ...d, [g.id]: p }));
+    }
+  }
+
+  function onUp() {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g || g.moved) return;
+    if (g.kind === "node") select(g.id === sel ? null : g.id);
+    else setSelected(null);
+  }
+
+  // ---------- Recherche ----------
+
+  const resultats = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return nodes
+      .filter((n) => n.label.toLowerCase().includes(q))
+      .sort((a, b) => Number(b.label.toLowerCase().startsWith(q)) - Number(a.label.toLowerCase().startsWith(q)) || (neighbors.get(b.id)?.size ?? 0) - (neighbors.get(a.id)?.size ?? 0))
+      .slice(0, MAX_RESULTS);
+  }, [query, nodes, neighbors]);
+
+  function choose(id: string) {
+    select(id, true);
+    setQuery("");
+  }
+
+  // ---------- Dessin ----------
+
+  const nbDocs = nodes.filter(isDoc).length;
+  const showLabel = (n: GraphNode) => {
+    if (n.id === hovered) return true;
+    if (focus) return focus.has(n.id);
+    return t.k >= ZOOM_LABELS || degree(n.id) >= 3 || (isDoc(n) && nbDocs <= 30);
+  };
+  const radius = (n: GraphNode) => (isDoc(n) ? 7 + Math.min(6, Math.sqrt(degree(n.id))) : 4 + Math.min(6, 1.5 * Math.sqrt(degree(n.id))));
+  // Nœuds mis en avant dessinés en dernier, donc au-dessus des autres.
+  const ordre = focus ? [...nodes.filter((n) => !focus.has(n.id)), ...nodes.filter((n) => focus.has(n.id))] : nodes;
+
+  const compteType = (ty: EntityType) => view.nodes.filter((n) => n.type === ty).length;
+  const compteKind = (k: Kind) => view.nodes.filter((n) => isDoc(n) && kindOf(n) === k).length;
+
+  return (
+    <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className={`${card} min-w-0 p-4`}>
+        {/* Recherche et filtres (ils servent aussi de légende) */}
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="relative w-full sm:w-64">
+            <input
+              className={`${inputPill} pl-10`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && resultats[0]) choose(resultats[0].id);
+                if (e.key === "Escape") setQuery("");
+              }}
+              placeholder="Find a node…"
+              aria-label="Find a node in the graph"
+            />
+            <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
+            {query.trim() && (
+              <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white py-1 shadow-theme-md dark:border-white/10 dark:bg-dark-secondary">
+                {resultats.length === 0 ? (
+                  <li className="px-4 py-2 text-sm text-gray-500">No match</li>
+                ) : (
+                  resultats.map((n) => (
+                    <li key={n.id}>
+                      <button type="button" onClick={() => choose(n.id)} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5">
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n) }} />
+                        <span className="truncate">{n.label}</span>
+                        <span className="ml-auto shrink-0 text-xs text-gray-400">{isDoc(n) ? "Document" : n.type}</span>
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2 pt-2.5">
+            {ENTITY_TYPES.map((ty) => (
+              <Toggle key={ty} on={types.includes(ty)} color={TYPE_COLOR[ty]} label={ty} count={compteType(ty)} onClick={() => setTypes((l) => (l.includes(ty) ? l.filter((x) => x !== ty) : [...l, ty]))} />
+            ))}
+            <span className="mx-1 w-px bg-gray-200 dark:bg-white/10" />
+            {KINDS.map((k) => (
+              <Toggle key={k} on={kinds.includes(k)} color={KIND_COLOR[k]} label={KIND_LABEL[k]} count={compteKind(k)} onClick={() => setKinds((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]))} />
+            ))}
+          </div>
+        </div>
+
+        {/* Zone de dessin */}
+        <div ref={boxRef} className="relative mt-4 h-[460px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50/60 sm:h-[600px] dark:border-white/5 dark:bg-white/[0.02]">
+          {nodes.length === 0 ? (
+            <p className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500 dark:text-gray-400">No node matches these filters.</p>
+          ) : (
+            // Dessin seulement dans le navigateur, une fois la zone mesurée : le placement peut
+            // différer très légèrement entre le serveur et le navigateur (calcul en virgule flottante).
+            size.w > 0 && (
+            <svg
+              ref={svgRef}
+              width={size.w}
+              height={size.h}
+              className="cursor-grab touch-none select-none active:cursor-grabbing"
+              role="img"
+              aria-label={`Knowledge graph: ${nodes.length} nodes and ${edges.length} relations`}
+              onPointerDown={onBackgroundDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={() => (gesture.current = null)}
+            >
+              <g transform={`translate(${t.x} ${t.y}) scale(${t.k})`}>
+                {edges.map((e) => {
+                  const a = pos(e.source);
+                  const b = pos(e.target);
+                  const actif = sel !== null && (e.source === sel || e.target === sel);
+                  return (
+                    <line
+                      key={e.key}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={actif ? "#7A5AF8" : undefined}
+                      className={actif ? "" : "stroke-gray-300 dark:stroke-white/15"}
+                      strokeWidth={(actif ? 2 : 1) * (1 + 0.5 * Math.log2(e.evidences.length))}
+                      strokeOpacity={focus && !actif ? 0.25 : 1}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
+                {ordre.map((n) => {
+                  const p = pos(n.id);
+                  const r = radius(n);
+                  const estompe = focus !== null && !focus.has(n.id);
+                  return (
+                    <g
+                      key={n.id}
+                      transform={`translate(${p.x} ${p.y})`}
+                      opacity={estompe ? 0.2 : 1}
+                      className="cursor-pointer"
+                      onPointerDown={(e) => onNodeDown(e, n.id)}
+                      onPointerEnter={() => setHovered(n.id)}
+                      onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
+                    >
+                      <title>{`${n.label} · ${isDoc(n) ? KIND_SINGULAR[kindOf(n)] : n.type}`}</title>
+                      {n.id === sel && <circle r={r + 5} fill="none" stroke="#7A5AF8" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+                      {isDoc(n) ? (
+                        <rect x={-r} y={-r} width={2 * r} height={2 * r} rx={3} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      ) : (
+                        <circle r={r} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                      )}
+                      {showLabel(n) && (
+                        <text
+                          x={r + 4 / t.k}
+                          y={4 / t.k}
+                          fontSize={11 / t.k}
+                          strokeWidth={3 / t.k}
+                          paintOrder="stroke"
+                          className={`fill-gray-700 stroke-white dark:fill-gray-200 dark:stroke-dark-secondary ${n.id === sel ? "font-semibold" : ""}`}
+                        >
+                          {shorten(n.label)}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+            )
+          )}
+
+          <div className="absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-white/10 dark:bg-dark-secondary">
+            {(
+              [
+                ["Zoom in", "+", 1.3],
+                ["Zoom out", "−", 1 / 1.3],
+              ] as const
+            ).map(([label, text, facteur]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setT((t) => zoomAround(t, size.w / 2, size.h / 2, facteur))}
+                aria-label={label}
+                title={label}
+                className="flex size-9 items-center justify-center text-lg text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                {text}
+              </button>
+            ))}
+            <button type="button" onClick={fit} aria-label="Fit the graph" title="Fit the graph" className="flex size-9 items-center justify-center border-t border-gray-100 text-gray-600 hover:bg-gray-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5">
+              <Icon name="target" className="size-4" />
+            </button>
+          </div>
+          <p className="pointer-events-none absolute bottom-3 left-3 hidden rounded-full bg-white/80 px-3 py-1 text-xs text-gray-500 sm:block dark:bg-dark-secondary/80 dark:text-gray-400">
+            Drag to move · Ctrl + scroll to zoom · Click a node for its sources
+          </p>
+        </div>
+      </div>
+
+      <div className={`${card} custom-scrollbar p-5 lg:max-h-[700px] lg:overflow-y-auto`}>
+        <Details
+          node={sel ? byId.get(sel) ?? null : null}
+          nodes={nodes}
+          edges={edges}
+          byId={byId}
+          neighbors={neighbors}
+          onSelect={(id) => select(id, true)}
+          onClear={() => setSelected(null)}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ---------- Panneau de détails ----------
+
+function NodeChip({ n, note, onSelect }: { n: GraphNode; note?: string; onSelect: (id: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(n.id)}
+      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-700 transition hover:border-primary-300 hover:bg-primary-50/60 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
+    >
+      <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n) }} />
+      <span className="truncate">{n.label}</span>
+      {note && <span className="shrink-0 text-gray-400">{note}</span>}
+    </button>
+  );
+}
+
+function EvidenceList({ evidences }: { evidences: Evidence[] }) {
+  return (
+    <ul className="mt-2 space-y-2">
+      {evidences.map((v, i) => (
+        <li key={i}>
+          <blockquote className="border-l-2 border-primary-200 pl-3 text-sm text-gray-600 dark:border-primary-500/40 dark:text-gray-300">« {v.phrase} »</blockquote>
+          <p className="mt-0.5 pl-3 text-xs text-gray-400">
+            {[v.location, v.date && `extracted ${v.date.slice(0, 10)}`].filter(Boolean).join(" · ")}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Details({
+  node,
+  nodes,
+  edges,
+  byId,
+  neighbors,
+  onSelect,
+  onClear,
+}: {
+  node: GraphNode | null;
+  nodes: GraphNode[];
+  edges: Edge[];
+  byId: Map<string, GraphNode>;
+  neighbors: Map<string, Set<string>>;
+  onSelect: (id: string) => void;
+  onClear: () => void;
+}) {
+  // Aucun nœud choisi : vue d'ensemble et entités les plus reliées.
+  if (!node) {
+    const docs = nodes.filter(isDoc);
+    const entites = nodes.filter((n) => !isDoc(n));
+    const top = [...entites].sort((a, b) => (neighbors.get(b.id)?.size ?? 0) - (neighbors.get(a.id)?.size ?? 0)).slice(0, 10);
+    return (
+      <div>
+        <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Explore the graph</h3>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {docs.length} documents ({docs.filter((d) => kindOf(d) === "paper").length} corpus articles, {docs.filter((d) => kindOf(d) === "source").length} of your sources) and {entities(entites)}.
+        </p>
+        <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">Click a document or an entity to see its relations and the exact sentences that support them.</p>
+        {top.length > 0 && (
+          <>
+            <h4 className="mt-5 text-xs font-medium text-gray-700 dark:text-gray-300">Most connected entities</h4>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {top.map((n) => (
+                <NodeChip key={n.id} n={n} note={`${neighbors.get(n.id)?.size ?? 0} docs`} onSelect={onSelect} />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const header = (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          {isDoc(node) ? <Badge tone="gray">{KIND_SINGULAR[kindOf(node)]}</Badge> : <Badge tone={TYPE_TONE[node.type as EntityType]}>{node.type}</Badge>}
+          {node.domain && <span className="text-xs text-gray-400">{node.domain}</span>}
+        </div>
+        <h3 className="mt-2 break-words text-base font-semibold text-gray-800 dark:text-white/90">{node.label}</h3>
+      </div>
+      <button type="button" onClick={onClear} aria-label="Clear the selection" className="shrink-0 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/10">
+        <Icon name="x" className="size-4" />
+      </button>
+    </div>
+  );
+
+  // Document : ses entités, regroupées par type, chacune avec sa phrase.
+  if (isDoc(node)) {
+    const liens = edges.filter((e) => e.source === node.id);
+    const lien = node.document_key ? documentHref(node.document_key) : null;
+    return (
+      <div>
+        {header}
+        {lien && (
+          <p className="mt-1 text-xs">
+            {lien.external ? (
+              <a href={lien.href} target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline dark:text-primary-300">
+                Open on arXiv
+              </a>
+            ) : (
+              <Link href={lien.href} className="text-primary-600 hover:underline dark:text-primary-300">
+                Open the source
+              </Link>
+            )}
+          </p>
+        )}
+        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{entities(liens.map((e) => byId.get(e.target)!).filter(Boolean))} validated in this document</p>
+        {ENTITY_TYPES.map((ty) => {
+          const duType = liens.filter((e) => byId.get(e.target)?.type === ty);
+          if (duType.length === 0) return null;
+          return (
+            <div key={ty} className="mt-4">
+              <h4 className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                {ty === "Dataset" ? "Datasets" : `${ty}s`} ({duType.length})
+              </h4>
+              <ul className="mt-2 space-y-3">
+                {duType.map((e) => (
+                  <li key={e.key}>
+                    <NodeChip n={byId.get(e.target)!} note={RELATION_LABEL[e.relation]} onSelect={onSelect} />
+                    <EvidenceList evidences={e.evidences} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  // Entité : les documents qui la citent, avec leurs phrases, puis les entités souvent présentes avec elle.
+  const liens = edges.filter((e) => e.target === node.id).sort((a, b) => b.evidences.length - a.evidences.length);
+  const phrases = liens.reduce((s, e) => s + e.evidences.length, 0);
+  const voisines = new Map<string, number>();
+  for (const e of liens) {
+    for (const autre of neighbors.get(e.source) ?? []) {
+      if (autre !== node.id) voisines.set(autre, (voisines.get(autre) ?? 0) + 1);
+    }
+  }
+  const ensemble = [...voisines.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  return (
+    <div>
+      {header}
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        Found in {liens.length} document{liens.length > 1 ? "s" : ""} · {phrases} supporting sentence{phrases > 1 ? "s" : ""}
+      </p>
+      <ul className="mt-4 space-y-4">
+        {liens.map((e) => {
+          const doc = byId.get(e.source)!;
+          return (
+            <li key={e.key}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <NodeChip n={doc} note={RELATION_LABEL[e.relation]} onSelect={onSelect} />
+                {doc.document_key && (
+                  <span className="text-xs">
+                    <SourceLink documentKey={doc.document_key} title="open" />
+                  </span>
+                )}
+              </div>
+              <EvidenceList evidences={e.evidences} />
+            </li>
+          );
+        })}
+      </ul>
+      {ensemble.length > 0 && (
+        <>
+          <h4 className="mt-5 text-xs font-medium text-gray-700 dark:text-gray-300">Often found with</h4>
+          <p className="mt-0.5 text-xs text-gray-400">Entities that appear in the same documents.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {ensemble.map(([id, n]) => (
+              <NodeChip key={id} n={byId.get(id)!} note={`${n} doc${n > 1 ? "s" : ""}`} onSelect={onSelect} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// « 3 entities (2 methods, 1 dataset) »
+function entities(liste: GraphNode[]): string {
+  const parType = ENTITY_TYPES.map((ty) => [ty, liste.filter((n) => n.type === ty).length] as const).filter(([, n]) => n > 0);
+  const detail = parType.map(([ty, n]) => `${n} ${ty.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
+  return `${liste.length} entit${liste.length > 1 ? "ies" : "y"}${detail ? ` (${detail})` : ""}`;
+}

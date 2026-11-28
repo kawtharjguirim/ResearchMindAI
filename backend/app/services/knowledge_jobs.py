@@ -55,12 +55,12 @@ def executer_source(job_id: str, user_id: str, source_id: str) -> None:
         if job is None:
             return
         if source is None:
-            _mettre_a_jour(db, job, status="failed", message="Document introuvable.")
+            _mettre_a_jour(db, job, status="failed", message="Source not found.")
             return
         try:
             passages = passages_source(db, source)
             selection = extraction.selectionner(passages)
-            _mettre_a_jour(db, job, status="running", total=len(selection), message="Extraction en cours.")
+            _mettre_a_jour(db, job, status="running", total=len(selection), message="Extraction running.")
 
             def progres(fait: int, total: int) -> None:
                 _mettre_a_jour(db, job, progress=fait, total=total)
@@ -83,7 +83,7 @@ def executer_corpus(job_id: str, user_id: str, identifiants: list[str]) -> None:
         job = db.get(KnowledgeJob, job_id)
         if job is None:
             return
-        _mettre_a_jour(db, job, status="running", total=len(identifiants), message="Extraction en cours.")
+        _mettre_a_jour(db, job, status="running", total=len(identifiants), message="Extraction running.")
         bilan_total = {"passages_lus": 0, "proposees": 0, "a_relire": 0, "rejetees": 0, "doublons": 0}
         try:
             for i, identifiant in enumerate(identifiants):
@@ -93,7 +93,7 @@ def executer_corpus(job_id: str, user_id: str, identifiants: list[str]) -> None:
                                                          f"arXiv:{identifiant}", passages)
                     for cle in bilan_total:
                         bilan_total[cle] += bilan[cle]
-                _mettre_a_jour(db, job, progress=i + 1, message=f"{identifiant} traité.")
+                _mettre_a_jour(db, job, progress=i + 1, message=f"{identifiant} done.")
             _mettre_a_jour(db, job, status="done", message=_resume(bilan_total))
         except llm.OllamaIndisponible as e:
             db.rollback()
@@ -105,6 +105,7 @@ def executer_corpus(job_id: str, user_id: str, identifiants: list[str]) -> None:
 
 
 def _resume(bilan: dict) -> str:
-    return (f"{bilan['proposees']} propositions ({bilan['a_relire']} à relire), "
-            f"{bilan['rejetees']} rejetées, {bilan['doublons']} déjà connues, "
-            f"{bilan['passages_lus']} passages lus.")
+    # Message affiché dans l'interface (en anglais) ; ses nombres sont relus par la page Knowledge Graph.
+    return (f"{bilan['proposees']} proposals ({bilan['a_relire']} to review), "
+            f"{bilan['rejetees']} rejected, {bilan['doublons']} already known, "
+            f"{bilan['passages_lus']} passages read.")
