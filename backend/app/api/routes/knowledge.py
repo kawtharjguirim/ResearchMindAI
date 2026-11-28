@@ -102,17 +102,51 @@ def proposals(status_filtre: str = Query(default="pending", alias="status", patt
     return [_lire_proposition(p) for p in lignes]
 
 
+def _a_ecrire(db: Session, p: KnowledgeProposal, user_id: str) -> dict:
+    """Données écrites dans Neo4j pour une proposition approuvée."""
+    donnees = _lire_proposition(p) | {"normalized_name": p.normalized_name}
+    # Nom fusionné par le Critic Agent : la proposition rejoint l'entité gardée, sans recréer le doublon.
+    alias = critic.alias_de(db, user_id, p.entity_type, p.normalized_name)
+    if alias is not None:
+        donnees |= {"entity_type": alias.canonical_type, "normalized_name": alias.canonical_normalized,
+                    "name": alias.canonical_name}
+    return donnees
+
+
+@router.post("/proposals/approve-verified")
+def approve_verified(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """
+    Approuve d'un coup les propositions en attente dont la phrase a été retrouvée mot pour mot dans
+    le passage (VERIFIED). Les propositions « à relire » restent en attente.
+    """
+    attente = db.scalars(select(KnowledgeProposal).where(
+        KnowledgeProposal.user_id == user.id, KnowledgeProposal.status == "pending",
+        KnowledgeProposal.verification_status == "VERIFIED").order_by(KnowledgeProposal.extraction_date)).all()
+    faites = 0
+    try:
+        driver = kg.pilote()
+        try:
+            for p in attente:
+                kg.ajouter_proposition(driver, _a_ecrire(db, p, user.id), user.id)
+                p.status, p.decided_at = "approved", datetime.now(timezone.utc)
+                faites += 1
+        finally:
+            driver.close()
+    except Exception as e:  # noqa: BLE001 : celles déjà écrites restent approuvées, les autres en attente
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail=f"Neo4j unavailable ({type(e).__name__}) after {faites} approvals. "
+                                   "The other proposals stay pending.") from e
+    db.commit()
+    return {"approved": faites}
+
+
 @router.post("/proposals/{proposal_id}/approve")
 def approve(proposal_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     p = _proposition_de_l_utilisateur(db, proposal_id, user)
     if p.status != "pending":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Proposal already {p.status}")
-    donnees = _lire_proposition(p) | {"normalized_name": p.normalized_name}
-    # Nom fusionné par le Critic Agent : la proposition rejoint l'entité gardée, sans recréer le doublon.
-    alias = critic.alias_de(db, user.id, p.entity_type, p.normalized_name)
-    if alias is not None:
-        donnees |= {"entity_type": alias.canonical_type, "normalized_name": alias.canonical_normalized,
-                    "name": alias.canonical_name}
+    donnees = _a_ecrire(db, p, user.id)
     try:
         driver = kg.pilote()
         try:

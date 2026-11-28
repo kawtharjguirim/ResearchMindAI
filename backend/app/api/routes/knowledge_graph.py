@@ -3,24 +3,25 @@ Graphe de connaissances (Neo4j) : reconstruction depuis le corpus et lecture des
 
     POST /knowledge-graph/build   -> lit data_latex/ et écrit le graphe dans Neo4j
     GET  /knowledge-graph         -> nombre de nœuds et de relations par type
-    GET  /knowledge-graph/view    -> graphe validé de l'utilisateur
+    GET  /knowledge-graph/view    -> graphe validé, toutes les sources prêtes et leurs liens de contenu
+    POST /knowledge-graph/links   -> recalcule les liens de contenu entre les sources (tâche)
     POST /knowledge-graph/reason  -> Reasoning Agent : question sur le graphe validé, réponse tracée
     GET  /knowledge-graph/critic          -> Critic Agent : problèmes à relire dans le graphe validé
     POST /knowledge-graph/critic/decide   -> fusionner, supprimer une relation ou écarter un problème
     GET  /knowledge-graph/critic/history  -> décisions prises
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
-from app.models.knowledge import CriticDecision
+from app.models.knowledge import CriticDecision, KnowledgeJob
 from app.schemas.critic import CriticDecide, CriticDecisionRead, CriticReport
 from app.schemas.reasoning import ReasonRequest, ReasonResponse
 from app.services import critic
 from app.services import knowledge_graph as kg
-from app.services import reasoning
+from app.services import liens_sources, reasoning
 
 router = APIRouter(prefix="/knowledge-graph", tags=["knowledge-graph"])
 
@@ -58,16 +59,39 @@ def stats(user: CurrentUser = Depends(get_current_user)):
 
 
 @router.get("/view")
-def view(limit: int = Query(default=300, ge=1, le=2000), user: CurrentUser = Depends(get_current_user)):
-    """Graphe validé de l'utilisateur (documents, entités approuvées, relations avec leur provenance)."""
+def view(limit: int = Query(default=300, ge=1, le=2000), db: Session = Depends(get_db),
+         user: CurrentUser = Depends(get_current_user)):
+    """
+    Graphe de l'utilisateur : entités approuvées et leurs relations (avec provenance), toutes ses
+    sources prêtes (même sans entité validée), et les liens de contenu entre ces sources.
+    """
+    sources = liens_sources.sources_pretes(db, user.id)
     try:
         driver = kg.pilote()
         try:
-            return kg.vue_utilisateur(driver, user.id, limit)
+            vue = kg.vue_utilisateur(driver, user.id, limit)
+            similaires = kg.liens_sources(driver, user.id)
         finally:
             driver.close()
     except Exception as e:  # noqa: BLE001
         raise _erreur_neo4j(e) from e
+    return liens_sources.completer_vue(vue, sources, similaires, not liens_sources.a_recalculer(db, user.id))
+
+
+@router.post("/links", status_code=status.HTTP_202_ACCEPTED)
+def compute_links(background: BackgroundTasks, db: Session = Depends(get_db),
+                  user: CurrentUser = Depends(get_current_user)):
+    """Recalcule les liens de contenu entre les sources ; renvoie la tâche déjà en cours s'il y en a une."""
+    job = db.scalar(select(KnowledgeJob).where(KnowledgeJob.user_id == user.id, KnowledgeJob.kind == "links",
+                                               KnowledgeJob.status.in_(("queued", "running"))))
+    if job is None:
+        job = KnowledgeJob(user_id=user.id, kind="links", target="")
+        db.add(job)
+        db.commit()
+        db.refresh(job)
+        background.add_task(liens_sources.executer, job.id, user.id)
+    return {"id": job.id, "kind": job.kind, "target": job.target, "status": job.status, "progress": job.progress,
+            "total": job.total, "message": job.message, "created_at": job.created_at, "updated_at": job.updated_at}
 
 
 def _graphe_valide(user_id: str) -> dict:

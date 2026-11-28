@@ -24,7 +24,7 @@ export type Proposal = {
 
 export type Job = {
   id: string;
-  kind: "source" | "corpus";
+  kind: "source" | "corpus" | "twin" | "links";
   target: string;
   status: JobStatus;
   progress: number;
@@ -35,9 +35,22 @@ export type Job = {
 };
 
 // domain : discipline d'un article du corpus ; date : date d'extraction de la relation (ISO).
-export type GraphNode = { id: string; type: "Document" | EntityType; label: string; document_key?: string; domain?: string };
+// source_type : type d'une source importée (pdf, video, web, figure, personal).
+export type GraphNode = { id: string; type: "Document" | EntityType; label: string; document_key?: string; domain?: string; source_type?: string };
 export type GraphEdge = { source: string; target: string; relation: string; phrase: string; location: string; document_key: string; date?: string };
-export type GraphView = { nodes: GraphNode[]; edges: GraphEdge[] };
+// Lien automatique entre deux sources au contenu proche, avec les deux passages qui le justifient.
+export type SimilarLink = {
+  source: string;
+  target: string;
+  score: number;
+  level: "very close" | "close" | "related";
+  passage_a: string;
+  location_a: string;
+  passage_b: string;
+  location_b: string;
+};
+// similar : liens de contenu entre sources ; links_stale : les sources ont changé depuis le dernier calcul.
+export type GraphView = { nodes: GraphNode[]; edges: GraphEdge[]; similar?: SimilarLink[]; links_stale?: boolean };
 
 export const ENTITY_TYPES: EntityType[] = ["Method", "Dataset", "Result", "Concept"];
 
@@ -89,6 +102,8 @@ export const knowledgeApi = {
   approve: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/approve`, { method: "POST" }),
   reject: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/reject`, { method: "POST" }),
   history: () => request<Proposal[]>("/knowledge/history"),
+  approveVerified: () => request<{ approved: number }>("/knowledge/proposals/approve-verified", { method: "POST" }),
+  computeLinks: () => request<Job>("/knowledge-graph/links", { method: "POST" }),
   reason: (body: ReasonRequest) => request<ReasonResponse>("/knowledge-graph/reason", { method: "POST", body: JSON.stringify(body) }),
   critic: () => request<CriticReport>("/knowledge-graph/critic"),
   decide: (body: CriticDecide) => request<CriticDecision>("/knowledge-graph/critic/decide", { method: "POST", body: JSON.stringify(body) }),
