@@ -84,6 +84,21 @@ class EntityAlias(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class ExtractedDocument(Base):
+    """
+    Document dont l'extraction est allée jusqu'au bout pour un utilisateur. Une relance de
+    l'extraction du corpus passe aux articles qui n'y figurent pas ; un article interrompu
+    en cours de route n'y figure pas, et il est donc relu.
+    """
+    __tablename__ = "extracted_documents"
+    __table_args__ = (UniqueConstraint("user_id", "document_key", name="uq_document_extrait"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    document_key: Mapped[str] = mapped_column(String(120), nullable=False)   # corpus:<id> ou source:<uuid>
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
 class KnowledgeJob(Base):
     __tablename__ = "knowledge_jobs"
 

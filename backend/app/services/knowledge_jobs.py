@@ -5,12 +5,13 @@ Chaque tâche a une ligne KnowledgeJob (progression visible par GET /knowledge/j
 Les fonctions de ce module s'exécutent dans une session à part : elles ne dépendent pas de la requête HTTP.
 """
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
 
 from app.db.session import SessionLocal
-from app.models.knowledge import KnowledgeJob
+from app.models.knowledge import ExtractedDocument, KnowledgeJob
 from app.models.source import Chunk, Source
 from app.services import extraction
 from app.services.documents import decouper_pages, lire_pages
@@ -22,9 +23,46 @@ logger = logging.getLogger(__name__)
 PDF_CORPUS = Path(__file__).resolve().parents[3] / "data_latex" / "data" / "pdf"
 
 
-def ids_corpus(limite: int) -> list[str]:
-    """Identifiants des articles du corpus disponibles en PDF, dans l'ordre alphabétique."""
-    return sorted({p.stem for p in PDF_CORPUS.glob("*/*.pdf")})[:limite]
+def ids_corpus(limite: int, deja_lus: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Identifiants des articles du corpus disponibles en PDF, dans l'ordre alphabétique, hors articles déjà lus."""
+    return [i for i in sorted({p.stem for p in PDF_CORPUS.glob("*/*.pdf")}) if i not in deja_lus][:limite]
+
+
+def articles_lus(db, user_id: str) -> set[str]:
+    """Articles du corpus dont l'extraction est allée jusqu'au bout pour cet utilisateur."""
+    cles = db.scalars(select(ExtractedDocument.document_key).where(
+        ExtractedDocument.user_id == user_id, ExtractedDocument.document_key.like("corpus:%"))).all()
+    return {c.split(":", 1)[1] for c in cles}
+
+
+def _marquer_lu(db, user_id: str, document_key: str) -> None:
+    """Retient qu'un document a été lu jusqu'au bout (la date est mise à jour s'il l'était déjà)."""
+    ligne = db.scalar(select(ExtractedDocument).where(ExtractedDocument.user_id == user_id,
+                                                      ExtractedDocument.document_key == document_key))
+    if ligne is None:
+        db.add(ExtractedDocument(user_id=user_id, document_key=document_key))
+    else:
+        ligne.finished_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+def interrompre_taches_en_cours() -> int:
+    """
+    Au démarrage du serveur : une tâche encore « queued » ou « running » a été arrêtée par le
+    redémarrage (les tâches de fond vivent dans le processus). Elle passe à « failed », avec un
+    message qui dit quoi faire. Suppose un seul processus serveur, comme dans docker-compose.
+    """
+    with SessionLocal() as db:
+        taches = db.scalars(select(KnowledgeJob).where(KnowledgeJob.status.in_(("queued", "running")))).all()
+        for job in taches:
+            suite = {"corpus": " Start it again: the articles already read are skipped.",
+                     "twin": " Start the AI update again."}.get(job.kind, " Start it again.")
+            job.status = "failed"
+            job.message = f"Interrupted: the server restarted before the end ({job.progress}/{job.total}).{suite}"
+        db.commit()
+        if taches:
+            logger.warning("%d tâche(s) interrompue(s) par le redémarrage, marquée(s) en échec", len(taches))
+        return len(taches)
 
 
 def passages_corpus(identifiant: str) -> list[dict]:
@@ -67,6 +105,7 @@ def executer_source(job_id: str, user_id: str, source_id: str) -> None:
 
             bilan = extraction.extraire_document(db, user_id, f"source:{source.id}", source.title, passages,
                                                  progres=progres)
+            _marquer_lu(db, user_id, f"source:{source.id}")
             _mettre_a_jour(db, job, status="done", progress=bilan["passages_lus"], message=_resume(bilan))
         except llm.OllamaIndisponible as e:
             db.rollback()
@@ -93,6 +132,7 @@ def executer_corpus(job_id: str, user_id: str, identifiants: list[str]) -> None:
                                                          f"arXiv:{identifiant}", passages)
                     for cle in bilan_total:
                         bilan_total[cle] += bilan[cle]
+                _marquer_lu(db, user_id, f"corpus:{identifiant}")   # lu jusqu'au bout : sauté à la relance
                 _mettre_a_jour(db, job, progress=i + 1, message=f"{identifiant} done.")
             _mettre_a_jour(db, job, status="done", message=_resume(bilan_total))
         except llm.OllamaIndisponible as e:

@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import answer, evaluation, knowledge, knowledge_graph, papers, projects, search, sources, system, twin
 from app.core.config import get_settings
 from app.db.session import init_db
+from app.services import knowledge_jobs
 
 settings = get_settings()
 
@@ -14,6 +16,11 @@ settings = get_settings()
 async def lifespan(_: FastAPI):
     # Creates tables on startup. Replace with Alembic migrations once the schema settles.
     init_db()
+    # Les tâches de fond arrêtées par le redémarrage ne doivent pas rester « running ».
+    try:
+        knowledge_jobs.interrompre_taches_en_cours()
+    except Exception:  # noqa: BLE001 : le serveur démarre même si ce nettoyage échoue
+        logging.getLogger(__name__).exception("Nettoyage des tâches interrompues impossible")
     yield
 
 
