@@ -8,6 +8,10 @@ import {
   ENTITY_TYPES,
   knowledgeApi,
   type EntityType,
+  type CriticAction,
+  type CriticDecision,
+  type CriticIssue,
+  type CriticReport,
   type GraphStats,
   type GraphView,
   type Job,
@@ -16,6 +20,7 @@ import {
 } from "@/lib/knowledge";
 import { videoApi, type Source } from "@/lib/video";
 import { GraphExplorer, SourceLink, TYPE_TONE } from "./graph-explorer";
+import { CriticPanel, KIND } from "./critic-panel";
 import { ReasoningPanel } from "./reasoning-panel";
 
 const POLL_MS = 3000;
@@ -85,7 +90,23 @@ function AgentCard({ title, icon, state, tone, children }: { title: string; icon
   );
 }
 
-function AgentsPanel({ job, pending, onStart, view, onAsk }: { job: Job | null; pending: Proposal[]; onStart: (job: Job) => void; view: GraphView | null; onAsk: () => void }) {
+function AgentsPanel({
+  job,
+  pending,
+  onStart,
+  view,
+  onAsk,
+  critic,
+  onReview,
+}: {
+  job: Job | null;
+  pending: Proposal[];
+  onStart: (job: Job) => void;
+  view: GraphView | null;
+  onAsk: () => void;
+  critic: CriticReport | null;
+  onReview: () => void;
+}) {
   const toast = useToast();
   const [sources, setSources] = useState<Source[]>([]);
   const [sourceId, setSourceId] = useState("");
@@ -156,7 +177,7 @@ function AgentsPanel({ job, pending, onStart, view, onAsk }: { job: Job | null; 
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <AgentCard title="Document Agent" icon="pdf" state={docState} tone={docTone}>
           {job ? (
             <>
@@ -209,6 +230,24 @@ function AgentsPanel({ job, pending, onStart, view, onAsk }: { job: Job | null; 
           <button type="button" onClick={onAsk} className={`${btnSmSecondary} mt-2`}>
             <Icon name="chat" className="size-3.5" />
             Ask the graph
+          </button>
+        </AgentCard>
+        <AgentCard
+          title="Critic Agent"
+          icon="alert"
+          state={!critic ? "Not checked" : critic.total ? `${critic.total} to review` : "No issue"}
+          tone={!critic ? "gray" : critic.total ? "orange" : "green"}
+        >
+          <p>Looks for duplicates, conflicting results and uncertain sentences. Nothing changes without your decision.</p>
+          {(Object.keys(KIND) as (keyof typeof KIND)[]).map((k) => (
+            <p key={k} className="flex justify-between">
+              <span>{KIND[k][1]}</span>
+              <span className="font-medium">{critic?.counts[k] ?? 0}</span>
+            </p>
+          ))}
+          <button type="button" onClick={onReview} className={`${btnSmSecondary} mt-2`}>
+            <Icon name="shield" className="size-3.5" />
+            Review issues
           </button>
         </AgentCard>
       </div>
@@ -304,7 +343,7 @@ function GraphPanel({ view, error, spotlight }: { view: GraphView | null; error:
 
 // ---------- Page ----------
 
-type Tab = "review" | "graph" | "reasoning" | "history";
+type Tab = "review" | "graph" | "reasoning" | "critic" | "history";
 
 export function KnowledgeGraphView() {
   const toast = useToast();
@@ -317,6 +356,9 @@ export function KnowledgeGraphView() {
   const [history, setHistory] = useState<Proposal[] | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [spotlight, setSpotlight] = useState<string[] | null>(null);
+  const [critic, setCritic] = useState<CriticReport | null>(null);
+  const [criticError, setCriticError] = useState("");
+  const [criticHistory, setCriticHistory] = useState<CriticDecision[]>([]);
   const tabsRef = useRef<HTMLElement>(null);
 
   function openTab(id: Tab) {
@@ -345,6 +387,17 @@ export function KnowledgeGraphView() {
     }
   }, []);
 
+  const loadCritic = useCallback(async () => {
+    try {
+      const [r, h] = await Promise.all([knowledgeApi.critic(), knowledgeApi.criticHistory()]);
+      setCritic(r);
+      setCriticHistory(h);
+      setCriticError("");
+    } catch (err) {
+      setCriticError((err as Error).message);
+    }
+  }, []);
+
   const loadProposals = useCallback(async () => {
     try {
       const [p, h] = await Promise.all([knowledgeApi.proposals("pending"), knowledgeApi.history()]);
@@ -360,7 +413,8 @@ export function KnowledgeGraphView() {
   useEffect(() => {
     loadGraph();
     loadProposals();
-  }, [loadGraph, loadProposals]);
+    loadCritic();
+  }, [loadGraph, loadProposals, loadCritic]);
 
   // Suivi de la tâche en cours : progression, puis rechargement des propositions à la fin.
   const running = job?.status === "queued" || job?.status === "running";
@@ -384,7 +438,21 @@ export function KnowledgeGraphView() {
       setPending((l) => l?.filter((x) => x.id !== p.id) ?? null);
       setHistory((l) => [updated, ...(l ?? [])]);
       toast(d === "approve" ? `${p.name} added to the graph` : `${p.name} rejected`);
-      if (d === "approve") loadGraph();
+      if (d === "approve") {
+        loadGraph();
+        loadCritic();
+      }
+    } catch (err) {
+      toast((err as Error).message, false);
+    }
+  }
+
+  // Décision sur un problème du Critic Agent ; le graphe est relu s'il a changé.
+  async function decideIssue(issue: CriticIssue, action: CriticAction, keep?: string) {
+    try {
+      const d = await knowledgeApi.decide({ key: issue.key, action, keep });
+      toast(d.summary);
+      await Promise.all([loadCritic(), action === "dismiss" ? null : loadGraph()]);
     } catch (err) {
       toast((err as Error).message, false);
     }
@@ -394,6 +462,7 @@ export function KnowledgeGraphView() {
     ["review", `Review${pending ? ` (${pending.length})` : ""}`],
     ["graph", "Graph"],
     ["reasoning", "Ask the graph"],
+    ["critic", `Critic${critic ? ` (${critic.total})` : ""}`],
     ["history", "History"],
   ];
 
@@ -403,7 +472,7 @@ export function KnowledgeGraphView() {
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Articles, references and authors from the corpus, plus the methods, datasets, results and concepts you approved.</p>
 
       <StatsRow stats={stats} error={statsError} />
-      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} view={view} onAsk={() => openTab("reasoning")} />
+      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} view={view} onAsk={() => openTab("reasoning")} critic={critic} onReview={() => openTab("critic")} />
 
       <section ref={tabsRef} className="mt-8 scroll-mt-4">
         <div className="flex gap-2 border-b border-gray-100 dark:border-white/5">
@@ -426,6 +495,9 @@ export function KnowledgeGraphView() {
         <div hidden={tab !== "reasoning"}>
           <ReasoningPanel view={view} onShowInGraph={showInGraph} />
         </div>
+        {tab === "critic" && (
+          <CriticPanel report={critic} error={criticError} history={criticHistory} onDecide={decideIssue} onShow={showInGraph} onRefresh={loadCritic} />
+        )}
         {tab === "history" &&
           (history === null ? (
             <div className="mt-4 h-24 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />

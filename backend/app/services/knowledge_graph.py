@@ -206,7 +206,7 @@ def vue_utilisateur(driver, owner: str, limite: int = 300) -> dict:
         "RETURN coalesce(d.id, d.cle) AS d_id, coalesce(d.titre, d.id, d.cle) AS d_titre, "
         "labels(e)[0] AS e_type, e.nom_normal AS e_id, e.nom AS e_nom, type(r) AS relation, "
         "r.phrase AS phrase, r.location AS location, r.document_key AS document_key, "
-        "d.domaine AS domaine, r.date AS date "
+        "d.domaine AS domaine, r.date AS date, r.verification AS verification "
         "LIMIT $limite"
     )
     noeuds: dict[str, dict] = {}
@@ -221,5 +221,53 @@ def vue_utilisateur(driver, owner: str, limite: int = 300) -> dict:
             noeuds.setdefault(entite, {"id": entite, "type": ligne["e_type"], "label": ligne["e_nom"]})
             liens.append({"source": doc, "target": entite, "relation": ligne["relation"],
                           "phrase": ligne["phrase"], "location": ligne["location"],
-                          "document_key": ligne["document_key"], "date": _date_iso(ligne.get("date"))})
+                          "document_key": ligne["document_key"], "date": _date_iso(ligne.get("date")),
+                          "verification": ligne.get("verification") or ""})
     return {"nodes": list(noeuds.values()), "edges": liens}
+
+
+# ---------- Corrections décidées par l'utilisateur (Critic Agent) ----------
+
+def fusionner_entites(driver, owner: str, garder: tuple[str, str], retirer: tuple[str, str]) -> int:
+    """
+    Fusionne l'entité `retirer` (étiquette, nom normalisé) dans l'entité `garder`, pour un utilisateur :
+    ses relations sont recopiées vers l'entité gardée (avec leur phrase et leur page), son nom devient
+    un alias, puis elle est supprimée. Une seule transaction : tout ou rien. Renvoie le nombre de
+    relations déplacées.
+    """
+    (etiquette_g, nom_g), (etiquette_r, nom_r) = garder, retirer
+    if etiquette_g not in ENTITES or etiquette_r not in ENTITES:
+        raise ValueError("Unknown entity type")
+    relation = ENTITES[etiquette_g][1]          # une relation adaptée au type de l'entité gardée
+    p = {"owner": owner, "eg": etiquette_g, "ng": nom_g, "er": etiquette_r, "nr": nom_r}
+    trouver = ("MATCH (k) WHERE $eg IN labels(k) AND k.nom_normal = $ng AND k.owner = $owner "
+               "MATCH (o) WHERE $er IN labels(o) AND o.nom_normal = $nr AND o.owner = $owner ")
+
+    def travail(tx) -> int:
+        if tx.run(trouver + "RETURN count(*) AS n", p).single()["n"] != 1:
+            raise LookupError("Entity not found")
+        deplacees = tx.run(
+            trouver + "MATCH (d)-[r]->(o) WHERE r.owner = $owner "
+            f"MERGE (d)-[n:{relation} {{owner: $owner, location: r.location}}]->(k) "
+            "ON CREATE SET n.phrase = r.phrase, n.verification = r.verification, n.date = r.date, "
+            "n.document_key = r.document_key RETURN count(n) AS n", p).single()["n"]
+        tx.run(trouver + "SET k.aliases = coalesce(k.aliases, []) + [o.nom] + coalesce(o.aliases, []) "
+                         "DETACH DELETE o", p).consume()
+        return deplacees
+
+    with driver.session() as session:
+        return session.execute_write(travail)
+
+
+def supprimer_relation(driver, owner: str, document_id: str, etiquette: str, nom_normal: str, location: str) -> None:
+    """Supprime une relation validée (document → entité, à cette page), puis l'entité si elle n'a plus de relation."""
+    p = {"owner": owner, "doc": document_id, "e": etiquette, "n": nom_normal, "loc": location}
+
+    def travail(tx) -> None:
+        tx.run("MATCH (d)-[r]->(x) WHERE r.owner = $owner AND coalesce(d.id, d.cle) = $doc AND $e IN labels(x) "
+               "AND x.nom_normal = $n AND x.owner = $owner AND r.location = $loc DELETE r", p).consume()
+        tx.run("MATCH (x) WHERE $e IN labels(x) AND x.nom_normal = $n AND x.owner = $owner AND NOT (x)--() "
+               "DELETE x", p).consume()
+
+    with driver.session() as session:
+        session.execute_write(travail)

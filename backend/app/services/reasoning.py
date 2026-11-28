@@ -82,7 +82,8 @@ class Graphe:
                 continue                       # une relation sans phrase ne prouve rien : ignorée
             liste = self.preuves.setdefault((d, x), [])
             if not any(p["phrase"] == e["phrase"] and p["location"] == e["location"] for p in liste):
-                liste.append({"relation": e["relation"], "phrase": e["phrase"], "location": e.get("location") or ""})
+                liste.append({"relation": e["relation"], "phrase": e["phrase"], "location": e.get("location") or "",
+                              "verification": e.get("verification") or ""})
             self.entites_du_doc.setdefault(d, set()).add(x)
             self.docs_de_l_entite.setdefault(x, set()).add(d)
 
