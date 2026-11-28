@@ -176,6 +176,57 @@ def test_generer_sans_source_termine_avec_message(client, projet, monkeypatch):
     assert "No ready source" in job["message"]
 
 
+# ---------- Réponses de l'assistant ----------
+
+CITATION = "La précision atteint 0,91 sur la partie de validation."
+
+
+def test_reponse_ajoutee_comme_nouvel_element(client, projet, source_du_projet):
+    r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json={
+        "source_id": source_du_projet, "excerpt": CITATION, "location": "p. 3",
+        "section": "result", "title": "  Précision de FictifNet ", "description": "Réponse de l'assistant."})
+    assert r.status_code == 201
+    item = r.json()
+    assert item["title"] == "Précision de FictifNet" and item["origin"] == "assistant"
+    assert item["sources"] == [{"document_key": f"source:{source_du_projet}", "document_title": "Article de test",
+                                "location": "p. 3", "excerpt": CITATION}]
+    actions = [h["action"] for h in client.get(url(projet, "/history"), headers=auth("u1")).json()]
+    assert "answer_added" in actions
+
+
+def test_reponse_jointe_comme_preuve_d_une_hypothese(client, projet, source_du_projet):
+    hypothese = next(i for i in client.get(url(projet), headers=auth("u1")).json()["items"] if i["section"] == "hypothesis")
+    corps = {"source_id": source_du_projet, "excerpt": CITATION, "location": "p. 3", "item_id": hypothese["id"]}
+    r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json=corps)
+    assert r.status_code == 200
+    assert r.json()["title"] == "Hypothèse H1" and len(r.json()["sources"]) == 1
+    # La même citation n'est pas jointe deux fois.
+    r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json=corps)
+    assert r.status_code == 200 and len(r.json()["sources"]) == 1
+
+
+def test_citation_absente_de_la_source_refusee(client, projet, source_du_projet):
+    for extrait in ("La précision atteint 0,99 sur tous les jeux.", "La précision"):    # inventée, trop courte
+        r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json={
+            "source_id": source_du_projet, "excerpt": extrait, "section": "result", "title": "R"})
+        assert r.status_code == 422
+
+
+def test_reponse_sans_cible_ou_source_d_un_autre_refusee(client, projet, source_du_projet):
+    r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json={"source_id": source_du_projet, "excerpt": CITATION})
+    assert r.status_code == 422
+    with SessionLocal() as db:
+        autre = Source(user_id="u2", source_type=SourceType.pdf, title="Autre", filename="a.pdf", status=SourceStatus.ready)
+        db.add(autre)
+        db.flush()
+        db.add(Chunk(source_id=autre.id, position=0, start=0.0, end=0.0, timestamp="p. 1", text=PASSAGE))
+        db.commit()
+        autre_id = autre.id
+    r = client.post(url(projet, "/items/from-answer"), headers=auth("u1"), json={
+        "source_id": autre_id, "excerpt": CITATION, "section": "result", "title": "R"})
+    assert r.status_code == 404
+
+
 def test_supprimer_le_projet_supprime_le_twin(client, projet):
     client.get(url(projet), headers=auth("u1"))
     assert client.delete(f"{API}/projects/{projet}", headers=auth("u1")).status_code == 204

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AssistantPanel } from "@/components/assistant-panel";
+import { twinActions } from "@/components/add-to-twin";
 import { Icon } from "@/components/icons";
 import { Badge, btnSecondary, card, type Tone } from "@/components/ui";
 import { videoApi, type AnswerCitation, type Source, type SourceStatus, type TranscriptChunk } from "@/lib/video";
@@ -93,6 +94,7 @@ export function PdfView({ source, passages, fileUrl }: { source: Source; passage
             emptyTitle="Ask a question about this document"
             emptyText="Answers quote the exact sentence of the document, with its page. Click a citation to open that page."
             documentId={source.id}
+            answerActions={twinActions(source.project_id)}
             onAsk={(question) => videoApi.answer(source.id, question)}
             onJump={jumpToCitation}
           />

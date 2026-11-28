@@ -6,6 +6,7 @@ Research Twin d'un projet : fiche, éléments par section, suggestions de l'IA e
     POST   /projects/{id}/twin/items                    ajoute un élément à une section
     PATCH  /projects/{id}/twin/items/{item_id}          modifie un élément
     DELETE /projects/{id}/twin/items/{item_id}          supprime un élément
+    POST   /projects/{id}/twin/items/from-answer        ajoute la citation d'une réponse de l'assistant
     POST   /projects/{id}/twin/suggestions/generate     lance les suggestions (tâche, suivie par /knowledge/jobs)
     GET    /projects/{id}/twin/suggestions              suggestions en attente (ou acceptées, rejetées)
     POST   /projects/{id}/twin/suggestions/{sid}/accept accepte, éventuellement après modification
@@ -28,6 +29,7 @@ from app.models.twin import TwinHistory, TwinItem, TwinSuggestion
 from app.schemas.twin import (
     DETAILS,
     STATUTS,
+    AnswerToTwin,
     HistoryRead,
     SuggestionAccept,
     SuggestionRead,
@@ -165,6 +167,55 @@ def delete_item(project_id: str, item_id: str, db: Session = Depends(get_db),
     service.synchroniser_projet(db, project)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+MAX_SOURCES_PAR_ELEMENT = 20
+
+
+@router.post("/items/from-answer", response_model=TwinItemRead, status_code=status.HTTP_201_CREATED)
+def add_from_answer(project_id: str, body: AnswerToTwin, response: Response, db: Session = Depends(get_db),
+                    user: CurrentUser = Depends(get_current_user)):
+    """
+    Ajoute au Twin la citation d'une réponse de l'assistant : nouvel élément (201), ou preuve
+    jointe à un élément existant (200). La citation doit se trouver dans la source : sinon 422.
+    """
+    project = _get_owned(db, project_id, user)
+    service.obtenir_twin(db, project, user.id)
+    source = db.scalar(select(Source).where(Source.id == body.source_id, Source.user_id == user.id))
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+    extrait = " ".join(body.excerpt.split())
+    if not service.citation_dans_la_source(db, source, extrait):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="The quote was not found in this source")
+    ref = {"document_key": f"source:{source.id}", "document_title": source.title[:300],
+           "location": body.location.strip()[:40], "excerpt": extrait}
+
+    if body.item_id:
+        item = _element(db, project, body.item_id)
+        sources = list(item.sources or [])
+        response.status_code = status.HTTP_200_OK
+        if any(s.get("document_key") == ref["document_key"] and s.get("excerpt") == extrait for s in sources):
+            return service.lire_element(item)          # déjà jointe : rien à faire
+        if len(sources) >= MAX_SOURCES_PAR_ELEMENT:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail=f"This item already has {MAX_SOURCES_PAR_ELEMENT} sources")
+        item.sources = [*sources, ref]                 # nouvelle liste : la colonne JSON n'est pas suivie en place
+        service.historiser(db, project, user.id, "answer_added",
+                           f"Evidence added to {NOMS_SECTIONS[item.section].lower()} « {item.title} » from {source.title}",
+                           item.section)
+    else:
+        item = TwinItem(project_id=project.id, user_id=user.id, section=body.section, title=body.title,
+                        description=body.description, status=statut_par_defaut(body.section), origin="assistant",
+                        sources=[ref], position=service.position_suivante(db, project, body.section))
+        db.add(item)
+        db.flush()
+        service.historiser(db, project, user.id, "answer_added",
+                           f"{NOMS_SECTIONS[body.section]} added from the assistant: {body.title}", body.section)
+        service.synchroniser_projet(db, project)
+    db.commit()
+    db.refresh(item)
+    return service.lire_element(item)
 
 
 @router.post("/suggestions/generate", status_code=status.HTTP_202_ACCEPTED)

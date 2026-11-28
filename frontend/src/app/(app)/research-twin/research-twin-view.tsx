@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Badge, btnPrimary, btnSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
+import { Badge, btnPrimary, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
 import { api, type Project, type ProjectStatus } from "@/lib/api";
 import { knowledgeApi, type Job } from "@/lib/knowledge";
 import { STATUSES, twinApi, type HistoryEvent, type ItemInput, type Section, type SourceRef, type Suggestion, type Twin, type TwinItem } from "@/lib/twin";
@@ -13,11 +13,6 @@ import { STATUSES, twinApi, type HistoryEvent, type ItemInput, type Section, typ
 const POLL_MS = 3000;
 const field = "w-full rounded-2xl border border-gray-300 bg-transparent px-4 py-3 text-sm text-gray-800 placeholder:text-gray-400 focus:border-primary-300 focus:outline-0 dark:border-gray-700 dark:text-white/90";
 const labelCls = "mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300";
-// Versions compactes de btnPrimary / btnSecondary. On ne les dérive pas en ajoutant « h-8 px-3 » à la suite :
-// avec Tailwind, deux classes de même nature (h-11 et h-8) ne se remplacent pas selon leur ordre dans la chaîne.
-const btnSmPrimary = "gradient-btn inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-xs font-medium text-white";
-const btnSmSecondary =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10";
 
 const PROJECT_STATUS: Record<ProjectStatus, string> = { in_progress: "In progress", literature_review: "Literature review", writing: "Writing" };
 
@@ -265,6 +260,7 @@ function ItemCard({ item, onEdit, onDelete }: { item: TwinItem; onEdit: () => vo
           <span className="text-sm font-medium text-gray-800 dark:text-white/90">{item.title}</span>
           {statut && <Badge tone={statut[1]}>{statut[0]}</Badge>}
           {item.origin === "suggestion" && <Badge tone="violet">From a source</Badge>}
+          {item.origin === "assistant" && <Badge tone="blue">From the assistant</Badge>}
         </div>
         <div className="flex gap-1">
           <button type="button" onClick={onEdit} className="rounded-full px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
@@ -535,6 +531,7 @@ const ACTION_LABEL: Record<string, string> = {
   item_deleted: "Removed",
   suggestion_accepted: "Suggestion accepted",
   suggestion_rejected: "Suggestion rejected",
+  answer_added: "Added from the assistant",
   source_added: "New source added",
 };
 
@@ -686,6 +683,10 @@ export function ResearchTwinView() {
               ))}
             </select>
           )}
+          <Link href={`/assistant?project=${projectId}`} className={btnSecondary}>
+            <Icon name="chat" className="size-4" />
+            Ask the assistant
+          </Link>
           <button type="button" onClick={() => setEditingOverview((v) => !v)} className={btnSecondary}>
             Edit
           </button>

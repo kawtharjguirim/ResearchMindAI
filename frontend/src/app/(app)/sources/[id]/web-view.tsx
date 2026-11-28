@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
+import { twinActions } from "@/components/add-to-twin";
 import { Icon } from "@/components/icons";
 import { Badge, btnSecondary, card, type Tone } from "@/components/ui";
 import { videoApi, type AnswerCitation, type Source, type SourceStatus, type TranscriptChunk } from "@/lib/video";
@@ -72,6 +73,7 @@ export function WebView({ source, passages }: { source: Source; passages: Transc
             emptyTitle="Ask a question about this page"
             emptyText="Answers quote the exact sentence of the page. Click a citation to open the page."
             documentId={source.id}
+            answerActions={twinActions(source.project_id)}
             onAsk={(question) => videoApi.answer(source.id, question)}
             onJump={openCitation}
             linkLabel="open the page"

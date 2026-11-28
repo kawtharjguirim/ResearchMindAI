@@ -11,6 +11,14 @@ export const btnPrimary =
 export const btnSecondary =
   "inline-flex h-11 items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10";
 
+// Versions compactes de btnPrimary / btnSecondary. On ne les dérive pas en ajoutant « h-8 px-3 » à la suite :
+// avec Tailwind, deux classes de même nature (h-11 et h-8) ne se remplacent pas selon leur ordre dans la chaîne.
+export const btnSmPrimary =
+  "gradient-btn inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-xs font-medium text-white";
+
+export const btnSmSecondary =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10";
+
 export const inputPill =
   "h-12 w-full rounded-full border border-gray-300 bg-transparent px-5 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-primary-300 focus:outline-0 focus:ring-3 focus:ring-primary-300/20 dark:border-gray-700 dark:text-white/90 dark:placeholder:text-white/30";
 
