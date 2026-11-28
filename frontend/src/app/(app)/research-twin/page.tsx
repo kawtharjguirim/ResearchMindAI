@@ -1,7 +1,13 @@
-import { ComingSoon } from "@/components/coming-soon";
+import { Suspense } from "react";
+import { ResearchTwinView } from "./research-twin-view";
 
 export const metadata = { title: "Research Twin" };
 
+// Suspense : la vue lit ?project= dans l'URL (useSearchParams).
 export default function Page() {
-  return <ComingSoon title="Research Twin" icon="layers" text="A structured, evolving view of your project: question, hypotheses, methods, results, limitations and research gaps." />;
+  return (
+    <Suspense fallback={null}>
+      <ResearchTwinView />
+    </Suspense>
+  );
 }
