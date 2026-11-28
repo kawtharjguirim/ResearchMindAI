@@ -9,9 +9,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.project import Project
-from app.models.source import Source
+from app.models.source import Chunk, Source
 from app.models.twin import ResearchTwin, TwinHistory, TwinItem, TwinSuggestion
 from app.schemas.twin import statut_par_defaut
+from app.services import extraction
+
+MOTS_CITATION_MINIMUM = 3   # une citation plus courte ne prouve rien
 
 
 def historiser(db: Session, project: Project, user_id: str, action: str, summary: str, section: str = "") -> None:
@@ -52,6 +55,15 @@ def position_suivante(db: Session, project: Project, section: str) -> int:
     dernier = db.scalar(select(func.max(TwinItem.position)).where(TwinItem.project_id == project.id,
                                                                     TwinItem.section == section))
     return (dernier or 0) + 1
+
+
+def citation_dans_la_source(db: Session, source: Source, extrait: str) -> bool:
+    """Vrai si la phrase se trouve dans un passage de la source (sans tenir compte de la casse, des accents ni de la ponctuation)."""
+    cherchee = extraction.normaliser(extrait)
+    if len(cherchee.split()) < MOTS_CITATION_MINIMUM:
+        return False
+    textes = db.scalars(select(Chunk.text).where(Chunk.source_id == source.id)).all()
+    return any(cherchee in extraction.normaliser(t) for t in textes)
 
 
 def lire_element(i: TwinItem) -> dict:

@@ -3,7 +3,7 @@
 // Generic question/answer panel, reused by the Assistant page (all sources) and the Video
 // page (one video): chat-style question bubble, status badge, clickable citation, "passages
 // used" cards with score and a "jump to it" action, and a verified indicator.
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { Badge, btnPrimary, card, inputPill, type Tone } from "./ui";
 import type { AnswerCitation, AnswerResponse } from "@/lib/video";
@@ -28,6 +28,9 @@ export function AssistantPanel({
   onAsk,
   onJump,
   linkLabel = "open the paper",
+  suggestedQuestions = [],
+  suggestionsLabel = "Suggested questions",
+  answerActions,
 }: {
   emptyIcon?: Parameters<typeof Icon>[0]["name"];
   emptyTitle: string;
@@ -43,9 +46,15 @@ export function AssistantPanel({
   // Libellé du lien d'une citation sans horodatage (« open the paper » pour un article, « open the page » pour une page web).
   linkLabel?: string;
   onJump?: (citation: AnswerCitation) => void;
+  // Questions proposées (tirées du Research Twin, par exemple) : un clic les place dans le champ.
+  suggestedQuestions?: string[];
+  suggestionsLabel?: string;
+  // Actions affichées sous chaque réponse (bouton « Add to Research Twin », par exemple).
+  answerActions?: (question: string, answer: AnswerResponse) => ReactNode;
 }) {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
+  const input = useRef<HTMLInputElement>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -74,13 +83,36 @@ export function AssistantPanel({
       ) : (
         <div className="flex flex-col gap-6">
           {turns.map((turn, i) => (
-            <AnswerTurn key={i} turn={turn} busyText={busyText} documentId={documentId} onJump={onJump} linkLabel={linkLabel} />
+            <AnswerTurn key={i} turn={turn} busyText={busyText} documentId={documentId} onJump={onJump} linkLabel={linkLabel} answerActions={answerActions} />
           ))}
         </div>
       )}
 
-      <form onSubmit={submit} className={`flex gap-2 ${turns.length > 0 ? "mt-6" : ""}`}>
+      {suggestedQuestions.length > 0 && !disabled && (
+        <div className={turns.length > 0 ? "mt-6" : ""}>
+          <p className="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">{suggestionsLabel}</p>
+          <div className="flex flex-wrap gap-2">
+            {suggestedQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                title={q}
+                onClick={() => {
+                  setQuestion(q.slice(0, 1000));
+                  input.current?.focus();
+                }}
+                className="max-w-full truncate rounded-full border border-primary-200 bg-primary-50/60 px-3 py-1 text-xs text-primary-700 transition hover:bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-300"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={submit} className={`flex gap-2 ${turns.length > 0 || suggestedQuestions.length > 0 ? "mt-4" : ""}`}>
         <input
+          ref={input}
           className={inputPill}
           value={question}
           maxLength={1000}
@@ -103,12 +135,14 @@ function AnswerTurn({
   documentId,
   onJump,
   linkLabel,
+  answerActions,
 }: {
   turn: Turn;
   busyText: string;
   documentId: string;
   onJump?: (citation: AnswerCitation) => void;
   linkLabel: string;
+  answerActions?: (question: string, answer: AnswerResponse) => ReactNode;
 }) {
   return (
     <div>
@@ -128,6 +162,7 @@ function AnswerTurn({
         )}
         {turn.error && <p className="text-sm text-error-500">{turn.error}</p>}
         {turn.answer && <AnswerBody answer={turn.answer} documentId={documentId} onJump={onJump} linkLabel={linkLabel} />}
+        {turn.answer && answerActions?.(turn.question, turn.answer)}
       </div>
     </div>
   );

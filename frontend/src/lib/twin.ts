@@ -69,6 +69,28 @@ export type Suggestion = {
 
 export type HistoryEvent = { id: string; action: string; section: string; summary: string; created_at: string };
 
+// Citation d'une réponse de l'assistant : nouvel élément (section et titre) ou preuve jointe à un élément (item_id).
+export type AnswerToTwin = {
+  source_id: string;
+  excerpt: string;
+  location?: string;
+  item_id?: string;
+  section?: Section;
+  title?: string;
+  description?: string;
+};
+
+export const SECTION_LABELS: Record<Section, string> = {
+  objective: "Objective",
+  hypothesis: "Hypothesis",
+  method: "Method",
+  dataset: "Dataset",
+  experiment: "Experiment",
+  result: "Result",
+  limitation: "Limitation",
+  gap: "Research gap",
+};
+
 // Statuts autorisés par section (le premier est la valeur par défaut), comme dans le backend.
 export const STATUSES: Partial<Record<Section, string[]>> = {
   objective: ["not_started", "in_progress", "achieved"],
@@ -86,6 +108,8 @@ export const twinApi = {
   updateItem: (projectId: string, id: string, body: Partial<Omit<ItemInput, "section">>) =>
     request<TwinItem>(`${base(projectId)}/items/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteItem: (projectId: string, id: string) => request<void>(`${base(projectId)}/items/${id}`, { method: "DELETE" }),
+  addFromAnswer: (projectId: string, body: AnswerToTwin) =>
+    request<TwinItem>(`${base(projectId)}/items/from-answer`, { method: "POST", body: JSON.stringify(body) }),
   generate: (projectId: string) => request<Job>(`${base(projectId)}/suggestions/generate`, { method: "POST" }),
   suggestions: (projectId: string) => request<Suggestion[]>(`${base(projectId)}/suggestions`),
   accept: (projectId: string, id: string, edits?: { title?: string; description?: string; section?: Section }) =>

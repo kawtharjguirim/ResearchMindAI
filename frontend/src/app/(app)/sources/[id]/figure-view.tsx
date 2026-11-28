@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
+import { twinActions } from "@/components/add-to-twin";
 import { Icon } from "@/components/icons";
 import { Badge, btnSecondary, card, type Tone } from "@/components/ui";
 import { videoApi, type Source, type SourceStatus, type TranscriptChunk } from "@/lib/video";
@@ -74,6 +75,7 @@ export function FigureView({ source, passages, fileUrl }: { source: Source; pass
             emptyTitle="Ask a question about this image"
             emptyText="Answers quote the text recognised in the image."
             documentId={source.id}
+            answerActions={twinActions(source.project_id)}
             onAsk={(question) => videoApi.answer(source.id, question)}
           />
         </div>

@@ -99,7 +99,7 @@ class TwinHistory(Base):
                                             index=True, nullable=False)
     user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     # twin_created, overview_updated, question_updated, item_created, item_updated, item_deleted,
-    # suggestion_accepted, suggestion_rejected
+    # suggestion_accepted, suggestion_rejected, answer_added (citation d'une réponse de l'assistant)
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     section: Mapped[str] = mapped_column(String(20), default="", nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)

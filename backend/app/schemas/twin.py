@@ -171,6 +171,28 @@ class SuggestionAccept(BaseModel):
     section: Section | None = None
 
 
+class AnswerToTwin(BaseModel):
+    """
+    Citation d'une réponse de l'assistant ajoutée au Twin : soit un nouvel élément (section et
+    titre), soit une preuve jointe à un élément existant (item_id), par exemple une hypothèse.
+    """
+    source_id: str = Field(min_length=1, max_length=64)
+    excerpt: str = Field(min_length=1, max_length=2000)     # phrase citée par la réponse
+    location: str = Field(default="", max_length=40)        # horodatage ou page de la citation
+    item_id: str | None = Field(default=None, max_length=64)
+    section: Section | None = None
+    title: str | None = Field(default=None, max_length=300)
+    description: str = Field(default="", max_length=5000)
+
+    @model_validator(mode="after")
+    def cible(self):
+        if self.item_id is None:
+            if self.section is None or not (self.title or "").strip():
+                raise ValueError("Give an item_id, or a section and a title")
+            self.title = self.title.strip()
+        return self
+
+
 class HistoryRead(BaseModel):
     id: str
     action: str

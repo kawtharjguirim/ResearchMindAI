@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AssistantPanel } from "@/components/assistant-panel";
+import { twinActions } from "@/components/add-to-twin";
 import { Icon } from "@/components/icons";
 import { Badge, btnSecondary, card, type Tone } from "@/components/ui";
 import { WebView } from "./web-view";
@@ -188,6 +189,7 @@ export function VideoView({ sourceId }: { sourceId: string }) {
             emptyTitle="Ask a question about this video"
             emptyText="Answers quote the exact sentence of the transcript, with its timestamp. Click a citation to jump to it."
             documentId={sourceId}
+            answerActions={twinActions(source.project_id)}
             onAsk={(question) => videoApi.answer(sourceId, question)}
             onJump={jumpToCitation}
           />
