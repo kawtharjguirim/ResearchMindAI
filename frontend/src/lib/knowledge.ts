@@ -41,6 +41,37 @@ export type GraphView = { nodes: GraphNode[]; edges: GraphEdge[] };
 
 export const ENTITY_TYPES: EntityType[] = ["Method", "Dataset", "Result", "Concept"];
 
+// ---------- Reasoning Agent ----------
+
+export type ReasonIntent = "overview" | "related" | "connection" | "similar" | "top" | "gaps";
+export type ReasonRequest = { question?: string; intent?: ReasonIntent; entities?: string[]; entity_type?: EntityType | "Document" };
+export type ReasonNode = { id: string; label: string; type: string };
+// Relation validée document → entité, avec les phrases exactes qui la justifient.
+export type EvidenceLink = {
+  document_id: string;
+  document_title: string;
+  document_key: string;
+  entity_id: string;
+  entity: string;
+  entity_type: string;
+  relation: string;
+  evidences: { phrase: string; location: string }[];
+};
+export type ReasonItem = { label: string; node_ids: string[]; count: number; note: string; links: EvidenceLink[] };
+export type ReasonResponse = {
+  question: string;
+  intent: ReasonIntent | null;
+  understood_by: "form" | "rules" | "llm" | "none";
+  entities: ReasonNode[];
+  target_type: string | null;
+  status: "answered" | "no_result" | "not_understood" | "empty_graph";
+  answer: string;
+  items: ReasonItem[];
+  steps: string[];
+  spotlight: string[];
+  suggestions: ReasonNode[];
+};
+
 // Lien vers le document d'origine d'une proposition ou d'une relation.
 export function documentHref(documentKey: string): { href: string; external: boolean } | null {
   if (documentKey.startsWith("source:")) return { href: `/sources/${documentKey.slice(7)}`, external: false };
@@ -58,4 +89,5 @@ export const knowledgeApi = {
   approve: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/approve`, { method: "POST" }),
   reject: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/reject`, { method: "POST" }),
   history: () => request<Proposal[]>("/knowledge/history"),
+  reason: (body: ReasonRequest) => request<ReasonResponse>("/knowledge-graph/reason", { method: "POST", body: JSON.stringify(body) }),
 };

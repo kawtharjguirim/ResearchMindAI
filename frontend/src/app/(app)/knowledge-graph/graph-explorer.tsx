@@ -83,10 +83,13 @@ function Toggle({ on, color, label, count, onClick }: { on: boolean; color: stri
   );
 }
 
-export function GraphExplorer({ view }: { view: GraphView }) {
+// spotlight : nœuds à mettre en évidence (résultats du Reasoning Agent) ; une nouvelle liste les recadre.
+export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spotlight?: string[] | null }) {
   const [types, setTypes] = useState<EntityType[]>([...ENTITY_TYPES]);
   const [kinds, setKinds] = useState<Kind[]>([...KINDS]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string[] | null>(null);
+  const applied = useRef<string[] | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [t, setT] = useState<Transform>({ k: 1, x: 0, y: 0 });
@@ -151,6 +154,19 @@ export function GraphExplorer({ view }: { view: GraphView }) {
     if (cadre) setT(cadre);
   }, [layout, size.w, size.h]);
 
+  // Résultats du Reasoning Agent : mis en évidence et cadrés, une seule fois par nouvelle demande.
+  // (Déclaré après le recadrage général : à l'arrivée sur l'onglet, c'est ce cadrage-ci qui l'emporte.)
+  useEffect(() => {
+    if (!spotlight?.length || applied.current === spotlight || !size.w) return;
+    const points = spotlight.map((id) => layout.get(id)).filter((p): p is Point => !!p);
+    if (points.length === 0) return;
+    applied.current = spotlight;
+    setSelected(null);
+    setPinned(spotlight);
+    const cadre = fitTransform(points, size.w, size.h);
+    if (cadre) setT(cadre);
+  }, [spotlight, layout, size.w, size.h]);
+
   // Ctrl (ou Cmd) + molette : zoom. La molette seule fait défiler la page, comme ailleurs.
   useEffect(() => {
     const el = boxRef.current;
@@ -166,7 +182,12 @@ export function GraphExplorer({ view }: { view: GraphView }) {
   }, []);
 
   const sel = selected && neighbors.has(selected) ? selected : null; // nœud masqué par un filtre : plus sélectionné
-  const focus = useMemo(() => (sel ? new Set([sel, ...(neighbors.get(sel) ?? [])]) : null), [sel, neighbors]);
+  const visiblesEpingles = useMemo(() => pinned?.filter((id) => neighbors.has(id)) ?? [], [pinned, neighbors]);
+  // Mise en évidence : le nœud choisi et ses voisins, sinon les nœuds épinglés par le Reasoning Agent.
+  const focus = useMemo(
+    () => (sel ? new Set([sel, ...(neighbors.get(sel) ?? [])]) : visiblesEpingles.length ? new Set(visiblesEpingles) : null),
+    [sel, neighbors, visiblesEpingles],
+  );
 
   // Sélection depuis la recherche ou le panneau : le nœud est centré.
   function select(id: string | null, center = false) {
@@ -218,7 +239,10 @@ export function GraphExplorer({ view }: { view: GraphView }) {
     gesture.current = null;
     if (!g || g.moved) return;
     if (g.kind === "node") select(g.id === sel ? null : g.id);
-    else setSelected(null);
+    else {
+      setSelected(null);
+      setPinned(null);
+    }
   }
 
   // ---------- Recherche ----------
@@ -323,7 +347,7 @@ export function GraphExplorer({ view }: { view: GraphView }) {
                 {edges.map((e) => {
                   const a = pos(e.source);
                   const b = pos(e.target);
-                  const actif = sel !== null && (e.source === sel || e.target === sel);
+                  const actif = focus !== null && (sel !== null ? e.source === sel || e.target === sel : focus.has(e.source) && focus.has(e.target));
                   return (
                     <line
                       key={e.key}
@@ -417,6 +441,8 @@ export function GraphExplorer({ view }: { view: GraphView }) {
           neighbors={neighbors}
           onSelect={(id) => select(id, true)}
           onClear={() => setSelected(null)}
+          pinned={visiblesEpingles}
+          onClearPinned={() => setPinned(null)}
         />
       </div>
     </div>
@@ -462,6 +488,8 @@ function Details({
   neighbors,
   onSelect,
   onClear,
+  pinned,
+  onClearPinned,
 }: {
   node: GraphNode | null;
   nodes: GraphNode[];
@@ -470,7 +498,29 @@ function Details({
   neighbors: Map<string, Set<string>>;
   onSelect: (id: string) => void;
   onClear: () => void;
+  pinned: string[];
+  onClearPinned: () => void;
 }) {
+  // Nœuds mis en évidence par le Reasoning Agent, tant qu'aucun nœud n'est choisi.
+  if (!node && pinned.length > 0) {
+    return (
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <Badge tone="violet">Reasoning Agent</Badge>
+            <h3 className="mt-2 text-sm font-semibold text-gray-800 dark:text-white/90">{pinned.length} highlighted node{pinned.length > 1 ? "s" : ""}</h3>
+          </div>
+          <button type="button" onClick={onClearPinned} aria-label="Clear the highlight" className="shrink-0 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/10">
+            <Icon name="x" className="size-4" />
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">The nodes of the agent&apos;s answer. Click one to see its relations and sentences.</p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {pinned.map((id) => byId.get(id) && <NodeChip key={id} n={byId.get(id)!} onSelect={onSelect} />)}
+        </div>
+      </div>
+    );
+  }
   // Aucun nœud choisi : vue d'ensemble et entités les plus reliées.
   if (!node) {
     const docs = nodes.filter(isDoc);
