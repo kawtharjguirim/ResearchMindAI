@@ -30,13 +30,35 @@ services:
       retries: 12
 
   backend:
-    build: ./backend
+    # Contexte = racine du dépôt : l'image a besoin de backend/ ; rag/, data_latex/ et docs/ sont montés.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     env_file: ./backend/.env
     environment:
       DATABASE_URL: postgresql+psycopg://researchmind:researchmind@db:5432/researchmind
       CORS_ORIGINS: http://localhost:3000
       NEO4J_URI: bolt://neo4j:7687
       NEO4J_PASSWORD: researchmind-neo4j
+      # Ollama tourne sur le PC, hors de Docker.
+      OLLAMA_URL: http://host.docker.internal:11434
+      # Pas de GPU dans le conteneur : transcription sur CPU.
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      WHISPER_MODEL_DIR: /repo/backend/storage/models/whisper
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Code monté : une modification se voit après « docker compose restart backend », sans reconstruire.
+      - ./backend/app:/repo/backend/app
+      # Fichiers importés (vidéos, PDF, images) et modèle Whisper, partagés avec le PC.
+      - ./backend/storage:/repo/backend/storage
+      - ./rag:/repo/rag
+      - ./data_latex:/repo/data_latex:ro
+      - ./docs:/repo/docs:ro
+      # Modèles téléchargés au premier usage (embeddings, reranker, PaddleOCR) : gardés entre deux lancements.
+      - hfcache:/root/.cache/huggingface
+      - paddlecache:/root/.paddlex
     ports:
       - "8000:8000"
     depends_on:
@@ -61,3 +83,5 @@ services:
 volumes:
   pgdata:
   neo4jdata:
+  hfcache:
+  paddlecache:
