@@ -736,7 +736,7 @@ export function ResearchTwinView() {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)_340px]">
         {/* Navigation */}
-        <nav className={`${card} h-fit p-2`} aria-label="Research Twin sections">
+        <nav className={`${card} h-fit self-start p-2 lg:sticky lg:top-4`} aria-label="Research Twin sections">
           {TABS.map(([id, label, sections]) => (
             <button
               key={id}
@@ -751,7 +751,7 @@ export function ResearchTwinView() {
         </nav>
 
         {/* Contenu */}
-        <section className={`${card} min-w-0 p-6`}>
+        <section className={`${card} min-w-0 self-start p-6`}>
           {tab === "overview" && (
             <div>
               <h2 className="text-base font-semibold text-gray-800 dark:text-white/90">Overview</h2>
@@ -818,7 +818,7 @@ export function ResearchTwinView() {
         </section>
 
         {/* Suggestions de l'IA */}
-        <aside className={`${card} h-fit p-5`}>
+        <aside className={`${card} flex flex-col self-start p-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-7rem)]`}>
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-800 dark:text-white/90">AI suggestions</h2>
             <Badge tone={suggestions.length ? "orange" : "gray"}>{suggestions.length} pending</Badge>
@@ -832,7 +832,7 @@ export function ResearchTwinView() {
               </button>
             </div>
           ) : (
-            <ul className="mt-4 space-y-3">
+            <ul className="custom-scrollbar mt-4 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
               {suggestions.map((s) => (
                 <SuggestionCard
                   key={s.id}
