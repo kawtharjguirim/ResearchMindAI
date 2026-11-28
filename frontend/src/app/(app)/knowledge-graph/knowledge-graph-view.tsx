@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Badge, btnPrimary, btnSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
+import { Badge, btnPrimary, btnSecondary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
 import {
   ENTITY_TYPES,
   knowledgeApi,
@@ -16,6 +16,7 @@ import {
 } from "@/lib/knowledge";
 import { videoApi, type Source } from "@/lib/video";
 import { GraphExplorer, SourceLink, TYPE_TONE } from "./graph-explorer";
+import { ReasoningPanel } from "./reasoning-panel";
 
 const POLL_MS = 3000;
 const DOUBLONS = /(\d+) (?:already known|déjà connues)/;
@@ -84,7 +85,7 @@ function AgentCard({ title, icon, state, tone, children }: { title: string; icon
   );
 }
 
-function AgentsPanel({ job, pending, onStart }: { job: Job | null; pending: Proposal[]; onStart: (job: Job) => void }) {
+function AgentsPanel({ job, pending, onStart, view, onAsk }: { job: Job | null; pending: Proposal[]; onStart: (job: Job) => void; view: GraphView | null; onAsk: () => void }) {
   const toast = useToast();
   const [sources, setSources] = useState<Source[]>([]);
   const [sourceId, setSourceId] = useState("");
@@ -155,7 +156,7 @@ function AgentsPanel({ job, pending, onStart }: { job: Job | null; pending: Prop
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <AgentCard title="Document Agent" icon="pdf" state={docState} tone={docTone}>
           {job ? (
             <>
@@ -194,6 +195,21 @@ function AgentsPanel({ job, pending, onStart }: { job: Job | null; pending: Prop
               <span className="font-medium">{compte(job?.message, REJETEES)}</span>
             </p>
           )}
+        </AgentCard>
+        <AgentCard title="Reasoning Agent" icon="search" state={view?.edges.length ? "Ready" : "No data yet"} tone={view?.edges.length ? "violet" : "gray"}>
+          <p>Answers questions from the relations you validated, with their sentences.</p>
+          <p className="flex justify-between">
+            <span>Documents</span>
+            <span className="font-medium">{view?.nodes.filter((n) => n.type === "Document").length ?? 0}</span>
+          </p>
+          <p className="flex justify-between">
+            <span>Entities</span>
+            <span className="font-medium">{view?.nodes.filter((n) => n.type !== "Document").length ?? 0}</span>
+          </p>
+          <button type="button" onClick={onAsk} className={`${btnSmSecondary} mt-2`}>
+            <Icon name="chat" className="size-3.5" />
+            Ask the graph
+          </button>
         </AgentCard>
       </div>
     </section>
@@ -279,16 +295,16 @@ function ReviewList({ pending, onDecide }: { pending: Proposal[] | null; onDecid
 
 // ---------- Graphe ----------
 
-function GraphPanel({ view, error }: { view: GraphView | null; error: string }) {
+function GraphPanel({ view, error, spotlight }: { view: GraphView | null; error: string; spotlight: string[] | null }) {
   if (error) return <p className="mt-6 text-sm text-error-500">{error}</p>;
   if (view === null) return <div className="mt-4 h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />;
   if (view.nodes.length === 0) return <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">The graph is empty: approve proposals to add entities and their sources.</p>;
-  return <GraphExplorer view={view} />;
+  return <GraphExplorer view={view} spotlight={spotlight} />;
 }
 
 // ---------- Page ----------
 
-type Tab = "review" | "graph" | "history";
+type Tab = "review" | "graph" | "reasoning" | "history";
 
 export function KnowledgeGraphView() {
   const toast = useToast();
@@ -300,6 +316,19 @@ export function KnowledgeGraphView() {
   const [pending, setPending] = useState<Proposal[] | null>(null);
   const [history, setHistory] = useState<Proposal[] | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [spotlight, setSpotlight] = useState<string[] | null>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+
+  function openTab(id: Tab) {
+    setTab(id);
+    tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // Résultats du Reasoning Agent montrés dans le graphe (une nouvelle liste à chaque demande).
+  function showInGraph(ids: string[]) {
+    setSpotlight([...ids]);
+    openTab("graph");
+  }
 
   const loadGraph = useCallback(async () => {
     try {
@@ -364,6 +393,7 @@ export function KnowledgeGraphView() {
   const tabs: [Tab, string][] = [
     ["review", `Review${pending ? ` (${pending.length})` : ""}`],
     ["graph", "Graph"],
+    ["reasoning", "Ask the graph"],
     ["history", "History"],
   ];
 
@@ -373,18 +403,29 @@ export function KnowledgeGraphView() {
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Articles, references and authors from the corpus, plus the methods, datasets, results and concepts you approved.</p>
 
       <StatsRow stats={stats} error={statsError} />
-      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} />
+      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} view={view} onAsk={() => openTab("reasoning")} />
 
-      <section className="mt-8">
+      <section ref={tabsRef} className="mt-8 scroll-mt-4">
         <div className="flex gap-2 border-b border-gray-100 dark:border-white/5">
           {tabs.map(([id, text]) => (
-            <button key={id} type="button" onClick={() => setTab(id)} className={`-mb-px border-b-2 px-3 py-2 text-sm transition ${tab === id ? "border-primary-500 font-medium text-gray-800 dark:text-white/90" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400"}`}>
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                if (id === "graph") setSpotlight(null); // ouvert à la main : graphe sans mise en évidence
+                setTab(id);
+              }}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm transition ${tab === id ? "border-primary-500 font-medium text-gray-800 dark:text-white/90" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400"}`}>
               {text}
             </button>
           ))}
         </div>
         {tab === "review" && <ReviewList pending={pending} onDecide={decide} />}
-        {tab === "graph" && <GraphPanel view={view} error={viewError} />}
+        {tab === "graph" && <GraphPanel view={view} error={viewError} spotlight={spotlight} />}
+        {/* Gardé monté (caché) : les réponses restent visibles en revenant de l'onglet Graph. */}
+        <div hidden={tab !== "reasoning"}>
+          <ReasoningPanel view={view} onShowInGraph={showInGraph} />
+        </div>
         {tab === "history" &&
           (history === null ? (
             <div className="mt-4 h-24 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />

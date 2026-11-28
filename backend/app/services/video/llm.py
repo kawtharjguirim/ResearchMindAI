@@ -11,10 +11,11 @@ class OllamaIndisponible(RuntimeError):
 
 
 def chat(messages: list[dict], schema: dict | None = None, appels: list | None = None,
-         etape: str | None = None):
+         etape: str | None = None, timeout: float | None = None):
     """
     Appel non streamé ; avec un schéma JSON, renvoie le dict décodé, sinon le texte.
     Si `appels` est une liste, y ajoute les durées mesurées par Ollama.
+    `timeout` (secondes) remplace TIMEOUT_LLM, pour un appel qui doit répondre vite.
     """
     corps = {"model": MODELE_LLM, "messages": messages, "stream": False,
              "options": OPTIONS_LLM, "keep_alive": "30m"}
@@ -23,7 +24,7 @@ def chat(messages: list[dict], schema: dict | None = None, appels: list | None =
     req = urllib.request.Request(OLLAMA_URL + "/api/chat", data=json.dumps(corps).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_LLM) as r:
+        with urllib.request.urlopen(req, timeout=timeout or TIMEOUT_LLM) as r:
             rep = json.loads(r.read())
     except urllib.error.URLError as e:
         raise OllamaIndisponible(f"Ollama injoignable sur {OLLAMA_URL} ({e}).") from e

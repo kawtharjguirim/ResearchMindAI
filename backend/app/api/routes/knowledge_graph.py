@@ -3,11 +3,15 @@ Graphe de connaissances (Neo4j) : reconstruction depuis le corpus et lecture des
 
     POST /knowledge-graph/build   -> lit data_latex/ et écrit le graphe dans Neo4j
     GET  /knowledge-graph         -> nombre de nœuds et de relations par type
+    GET  /knowledge-graph/view    -> graphe validé de l'utilisateur
+    POST /knowledge-graph/reason  -> Reasoning Agent : question sur le graphe validé, réponse tracée
 """
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.auth import CurrentUser, get_current_user
+from app.schemas.reasoning import ReasonRequest, ReasonResponse
 from app.services import knowledge_graph as kg
+from app.services import reasoning
 
 router = APIRouter(prefix="/knowledge-graph", tags=["knowledge-graph"])
 
@@ -55,3 +59,20 @@ def view(limit: int = Query(default=300, ge=1, le=2000), user: CurrentUser = Dep
             driver.close()
     except Exception as e:  # noqa: BLE001
         raise _erreur_neo4j(e) from e
+
+
+@router.post("/reason", response_model=ReasonResponse)
+def reason(body: ReasonRequest, user: CurrentUser = Depends(get_current_user)):
+    """
+    Reasoning Agent. Lit le graphe validé de l'utilisateur (lecture seule, filtrée sur son
+    identifiant), puis répond par un parcours du graphe : chaque résultat porte ses phrases sources.
+    """
+    try:
+        driver = kg.pilote()
+        try:
+            vue = kg.vue_utilisateur(driver, user.id, reasoning.LIMITE_RELATIONS)
+        finally:
+            driver.close()
+    except Exception as e:  # noqa: BLE001
+        raise _erreur_neo4j(e) from e
+    return reasoning.raisonner(vue, body.question, body.intent, body.entities, body.entity_type)
