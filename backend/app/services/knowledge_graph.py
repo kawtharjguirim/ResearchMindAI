@@ -271,3 +271,37 @@ def supprimer_relation(driver, owner: str, document_id: str, etiquette: str, nom
 
     with driver.session() as session:
         session.execute_write(travail)
+
+
+# ---------- Liens entre les sources de l'utilisateur ----------
+
+def ecrire_liens_sources(driver, owner: str, documents: list[dict], liens: list[dict]) -> None:
+    """
+    Remplace les liens de contenu (SIMILAR_TO) d'un utilisateur, en une transaction. Les sources
+    deviennent des nœuds Document (même clé que pour les entités validées), marqués de leur propriétaire.
+    documents : [{cle, titre, type}] ; liens : [{a, b, score, level, passage_a, location_a, passage_b, location_b}]
+    """
+    def travail(tx) -> None:
+        tx.run("UNWIND $docs AS d MERGE (n:Document {cle: d.cle}) "
+               "SET n.titre = d.titre, n.owner = $owner, n.source_type = d.type",
+               {"docs": documents, "owner": owner}).consume()
+        tx.run("MATCH ()-[s:SIMILAR_TO {owner: $owner}]->() DELETE s", {"owner": owner}).consume()
+        tx.run("UNWIND $liens AS l MATCH (a:Document {cle: l.a}) MATCH (b:Document {cle: l.b}) "
+               "CREATE (a)-[:SIMILAR_TO {owner: $owner, score: l.score, level: l.level, passage_a: l.passage_a, "
+               "location_a: l.location_a, passage_b: l.passage_b, location_b: l.location_b, date: datetime()}]->(b)",
+               {"liens": liens, "owner": owner}).consume()
+
+    with driver.session() as session:
+        session.execute_write(travail)
+
+
+def liens_sources(driver, owner: str) -> list[dict]:
+    """Liens de contenu d'un utilisateur, pour l'affichage."""
+    cypher = ("MATCH (a:Document)-[s:SIMILAR_TO {owner: $owner}]->(b:Document) "
+              "RETURN a.cle AS a, b.cle AS b, s.score AS score, s.level AS level, s.passage_a AS passage_a, "
+              "s.location_a AS location_a, s.passage_b AS passage_b, s.location_b AS location_b")
+    with driver.session() as session:
+        return [{"source": f"doc:{r['a']}", "target": f"doc:{r['b']}", "score": r["score"], "level": r["level"],
+                 "passage_a": r["passage_a"], "location_a": r["location_a"] or "",
+                 "passage_b": r["passage_b"], "location_b": r["location_b"] or ""}
+                for r in session.run(cypher, {"owner": owner})]

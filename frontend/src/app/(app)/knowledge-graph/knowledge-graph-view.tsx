@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Badge, btnPrimary, btnSecondary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
+import { Badge, btnPrimary, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
 import {
   ENTITY_TYPES,
   knowledgeApi,
@@ -297,9 +297,18 @@ function ProposalCard({ p, onDecide }: { p: Proposal; onDecide?: (p: Proposal, d
   );
 }
 
-function ReviewList({ pending, onDecide }: { pending: Proposal[] | null; onDecide: (p: Proposal, d: "approve" | "reject") => Promise<void> }) {
+function ReviewList({
+  pending,
+  onDecide,
+  onApproveVerified,
+}: {
+  pending: Proposal[] | null;
+  onDecide: (p: Proposal, d: "approve" | "reject") => Promise<void>;
+  onApproveVerified: () => Promise<void>;
+}) {
   const [type, setType] = useState<EntityType | "all">("all");
   const [verif, setVerif] = useState<Verification | "all">("all");
+  const [approving, setApproving] = useState(false);
   if (pending === null) return <div className="mt-4 h-24 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />;
   const visibles = pending.filter((p) => (type === "all" || p.entity_type === type) && (verif === "all" || p.verification_status === verif));
   return (
@@ -316,6 +325,24 @@ function ReviewList({ pending, onDecide }: { pending: Proposal[] | null; onDecid
             {v === "all" ? "Any status" : VERIFICATION[v][0]}
           </button>
         ))}
+        {pending.some((p) => p.verification_status === "VERIFIED") && (
+          <button
+            type="button"
+            disabled={approving}
+            onClick={async () => {
+              setApproving(true);
+              try {
+                await onApproveVerified();
+              } finally {
+                setApproving(false);
+              }
+            }}
+            className={`${btnSmPrimary} ml-auto disabled:opacity-50`}
+          >
+            <Icon name={approving ? "refresh" : "check"} className={`size-3.5 ${approving ? "animate-spin" : ""}`} />
+            Approve all verified ({pending.filter((p) => p.verification_status === "VERIFIED").length})
+          </button>
+        )}
       </div>
       {visibles.length === 0 ? (
         <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">
@@ -334,11 +361,44 @@ function ReviewList({ pending, onDecide }: { pending: Proposal[] | null; onDecid
 
 // ---------- Graphe ----------
 
-function GraphPanel({ view, error, spotlight }: { view: GraphView | null; error: string; spotlight: string[] | null }) {
+function GraphPanel({
+  view,
+  error,
+  spotlight,
+  linkJob,
+  onRelink,
+}: {
+  view: GraphView | null;
+  error: string;
+  spotlight: string[] | null;
+  linkJob: Job | null;
+  onRelink: () => void;
+}) {
   if (error) return <p className="mt-6 text-sm text-error-500">{error}</p>;
   if (view === null) return <div className="mt-4 h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />;
-  if (view.nodes.length === 0) return <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">The graph is empty: approve proposals to add entities and their sources.</p>;
-  return <GraphExplorer view={view} spotlight={spotlight} />;
+  if (view.nodes.length === 0) return <p className="mt-6 text-sm text-gray-500 dark:text-gray-400">The graph is empty: import a source from the Sources page, or approve proposals from the corpus.</p>;
+  const linking = linkJob?.status === "queued" || linkJob?.status === "running";
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+        <p className="inline-flex items-center gap-1.5">
+          {linking ? (
+            <>
+              <Icon name="refresh" className="size-3.5 animate-spin" />
+              Comparing the content of your sources to link them…
+            </>
+          ) : (
+            `All your sources are shown. Dashed lines link sources with similar content (${view.similar?.length ?? 0}); shared validated entities link documents too.`
+          )}
+        </p>
+        <button type="button" disabled={linking} onClick={onRelink} className={`${btnSmSecondary} disabled:opacity-50`}>
+          <Icon name="refresh" className="size-3.5" />
+          Update content links
+        </button>
+      </div>
+      <GraphExplorer view={view} spotlight={spotlight} />
+    </>
+  );
 }
 
 // ---------- Page ----------
@@ -355,6 +415,8 @@ export function KnowledgeGraphView() {
   const [pending, setPending] = useState<Proposal[] | null>(null);
   const [history, setHistory] = useState<Proposal[] | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  const [linkJob, setLinkJob] = useState<Job | null>(null);
+  const autoLinked = useRef(false);
   const [spotlight, setSpotlight] = useState<string[] | null>(null);
   const [critic, setCritic] = useState<CriticReport | null>(null);
   const [criticError, setCriticError] = useState("");
@@ -447,6 +509,55 @@ export function KnowledgeGraphView() {
     }
   }
 
+  // Liens de contenu entre sources : recalculés en tâche de fond, automatiquement quand les sources ont changé.
+  const startLinks = useCallback(async () => {
+    try {
+      setLinkJob(await knowledgeApi.computeLinks());
+    } catch (err) {
+      toast((err as Error).message, false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    if (view?.links_stale && !autoLinked.current) {
+      autoLinked.current = true; // une seule fois par visite : pas de boucle si le calcul échoue
+      startLinks();
+    }
+  }, [view, startLinks]);
+
+  const linking = linkJob?.status === "queued" || linkJob?.status === "running";
+  useEffect(() => {
+    if (!linkJob || !linking) return;
+    const t = setInterval(async () => {
+      try {
+        const j = await knowledgeApi.job(linkJob.id);
+        setLinkJob(j);
+        if (j.status === "done") {
+          toast(j.message);
+          loadGraph();
+        } else if (j.status === "failed") {
+          toast(`Content links failed: ${j.message}`, false);
+        }
+      } catch {
+        // Erreur réseau passagère : nouvel essai au prochain intervalle.
+      }
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [linkJob, linking, loadGraph, toast]);
+
+  // Approuve d'un coup les propositions vérifiées, puis relit le graphe et les contrôles.
+  async function approveVerified() {
+    const n = pending?.filter((p) => p.verification_status === "VERIFIED").length ?? 0;
+    if (!n || !window.confirm(`Approve the ${n} verified proposals?\n\nTheir exact sentence was found in the passage. The proposals to review stay pending.`)) return;
+    try {
+      const r = await knowledgeApi.approveVerified();
+      toast(`${r.approved} proposals added to the graph`);
+    } catch (err) {
+      toast((err as Error).message, false);
+    }
+    await Promise.all([loadProposals(), loadGraph(), loadCritic()]);
+  }
+
   // Décision sur un problème du Critic Agent ; le graphe est relu s'il a changé.
   async function decideIssue(issue: CriticIssue, action: CriticAction, keep?: string) {
     try {
@@ -489,8 +600,8 @@ export function KnowledgeGraphView() {
             </button>
           ))}
         </div>
-        {tab === "review" && <ReviewList pending={pending} onDecide={decide} />}
-        {tab === "graph" && <GraphPanel view={view} error={viewError} spotlight={spotlight} />}
+        {tab === "review" && <ReviewList pending={pending} onDecide={decide} onApproveVerified={approveVerified} />}
+        {tab === "graph" && <GraphPanel view={view} error={viewError} spotlight={spotlight} linkJob={linkJob} onRelink={startLinks} />}
         {/* Gardé monté (caché) : les réponses restent visibles en revenant de l'onglet Graph. */}
         <div hidden={tab !== "reasoning"}>
           <ReasoningPanel view={view} onShowInGraph={showInGraph} />

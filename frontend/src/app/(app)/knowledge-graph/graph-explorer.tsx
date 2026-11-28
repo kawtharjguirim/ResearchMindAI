@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { Icon } from "@/components/icons";
 import { Badge, card, inputPill, type Tone } from "@/components/ui";
 import { forceLayout, type Point } from "@/lib/graph-layout";
-import { documentHref, ENTITY_TYPES, type EntityType, type GraphNode, type GraphView } from "@/lib/knowledge";
+import { documentHref, ENTITY_TYPES, type EntityType, type GraphNode, type GraphView, type SimilarLink } from "@/lib/knowledge";
 
 export const TYPE_TONE: Record<EntityType, Tone> = { Method: "violet", Dataset: "blue", Result: "green", Concept: "orange" };
 const TYPE_COLOR: Record<EntityType, string> = { Method: "#7A5AF8", Dataset: "#4E6EFF", Result: "#12B76A", Concept: "#F79009" };
@@ -18,6 +18,9 @@ const KIND_LABEL: Record<Kind, string> = { paper: "Corpus articles", source: "My
 const KIND_COLOR: Record<Kind, string> = { paper: "#667085", source: "#0BA5EC" };
 const KIND_SINGULAR: Record<Kind, string> = { paper: "Corpus article", source: "Your source" };
 const RELATION_LABEL: Record<string, string> = { USES: "uses", EVALUATES: "evaluates", MENTIONS: "mentions" };
+const SIMILAR_COLOR = "#0BA5EC";
+const SIMILAR_WIDTH: Record<SimilarLink["level"], number> = { "very close": 2.6, close: 1.9, related: 1.3 };
+const SIMILAR_TONE: Record<SimilarLink["level"], Tone> = { "very close": "green", close: "blue", related: "gray" };
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 4;
@@ -89,6 +92,7 @@ function Toggle({ on, color, label, count, onClick }: { on: boolean; color: stri
 export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spotlight?: string[] | null }) {
   const [types, setTypes] = useState<EntityType[]>([...ENTITY_TYPES]);
   const [kinds, setKinds] = useState<Kind[]>([...KINDS]);
+  const [showSimilar, setShowSimilar] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string[] | null>(null);
   const applied = useRef<string[] | null>(null);
@@ -117,27 +121,35 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
     return [...m.values()];
   }, [view]);
 
-  // Graphe visible : arêtes dont les deux extrémités passent les filtres, et leurs nœuds.
-  const { nodes, edges } = useMemo(() => {
+  // Graphe visible : relations dont les deux extrémités passent les filtres ; vos sources, même sans
+  // entité validée ; les articles du corpus qui ont une relation visible ; les liens de contenu entre documents visibles.
+  const { nodes, edges, similar } = useMemo(() => {
     const garde = (n: GraphNode | undefined) => !!n && (isDoc(n) ? kinds.includes(kindOf(n)) : types.includes(n.type as EntityType));
     const edges = allEdges.filter((e) => garde(byId.get(e.source)) && garde(byId.get(e.target)));
     const ids = new Set(edges.flatMap((e) => [e.source, e.target]));
-    return { nodes: view.nodes.filter((n) => ids.has(n.id)), edges };
-  }, [allEdges, byId, types, kinds, view]);
+    const docs = new Set(view.nodes.filter((n) => isDoc(n) && garde(n) && (kindOf(n) === "source" || ids.has(n.id))).map((n) => n.id));
+    const similar = showSimilar ? (view.similar ?? []).filter((l) => docs.has(l.source) && docs.has(l.target)) : [];
+    return { nodes: view.nodes.filter((n) => (isDoc(n) ? docs.has(n.id) : ids.has(n.id))), edges, similar };
+  }, [allEdges, byId, types, kinds, view, showSimilar]);
 
-  const layout = useMemo(() => forceLayout(nodes.map((n) => n.id), edges.map((e) => [e.source, e.target] as [string, string])), [nodes, edges]);
+  const layout = useMemo(
+    () => forceLayout(nodes.map((n) => n.id), [...edges.map((e) => [e.source, e.target] as [string, string]), ...similar.map((l) => [l.source, l.target] as [string, string])]),
+    [nodes, edges, similar],
+  );
   const pos = (id: string): Point => dragged[id] ?? layout.get(id) ?? { x: 0, y: 0 };
 
+  // Voisins : entités et documents reliés, y compris par un lien de contenu.
   const neighbors = useMemo(() => {
     const m = new Map<string, Set<string>>();
-    for (const e of edges) {
+    for (const e of [...edges, ...similar]) {
       if (!m.has(e.source)) m.set(e.source, new Set());
       if (!m.has(e.target)) m.set(e.target, new Set());
       m.get(e.source)!.add(e.target);
       m.get(e.target)!.add(e.source);
     }
     return m;
-  }, [edges]);
+  }, [edges, similar]);
+  const visibles = useMemo(() => new Set(nodes.map((n) => n.id)), [nodes]);
   const degree = (id: string) => neighbors.get(id)?.size ?? 0;
 
   // Taille de la zone de dessin.
@@ -183,8 +195,8 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  const sel = selected && neighbors.has(selected) ? selected : null; // nœud masqué par un filtre : plus sélectionné
-  const visiblesEpingles = useMemo(() => pinned?.filter((id) => neighbors.has(id)) ?? [], [pinned, neighbors]);
+  const sel = selected && visibles.has(selected) ? selected : null; // nœud masqué par un filtre : plus sélectionné
+  const visiblesEpingles = useMemo(() => pinned?.filter((id) => visibles.has(id)) ?? [], [pinned, visibles]);
   // Mise en évidence : le nœud choisi et ses voisins, sinon les nœuds épinglés par le Reasoning Agent.
   const focus = useMemo(
     () => (sel ? new Set([sel, ...(neighbors.get(sel) ?? [])]) : visiblesEpingles.length ? new Set(visiblesEpingles) : null),
@@ -322,6 +334,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
             {KINDS.map((k) => (
               <Toggle key={k} on={kinds.includes(k)} color={KIND_COLOR[k]} label={KIND_LABEL[k]} count={compteKind(k)} onClick={() => setKinds((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]))} />
             ))}
+            <Toggle on={showSimilar} color={SIMILAR_COLOR} label="Similar content" count={view.similar?.length ?? 0} onClick={() => setShowSimilar((v) => !v)} />
           </div>
         </div>
 
@@ -339,13 +352,33 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
               height={size.h}
               className="cursor-grab touch-none select-none active:cursor-grabbing"
               role="img"
-              aria-label={`Knowledge graph: ${nodes.length} nodes and ${edges.length} relations`}
+              aria-label={`Knowledge graph: ${nodes.length} nodes, ${edges.length} relations and ${similar.length} content links`}
               onPointerDown={onBackgroundDown}
               onPointerMove={onMove}
               onPointerUp={onUp}
               onPointerCancel={() => (gesture.current = null)}
             >
               <g transform={`translate(${t.x} ${t.y}) scale(${t.k})`}>
+                {/* Liens de contenu entre sources : pointillés, plus épais quand le contenu est plus proche. */}
+                {similar.map((l) => {
+                  const a = pos(l.source);
+                  const b = pos(l.target);
+                  const actif = focus !== null && (sel !== null ? l.source === sel || l.target === sel : focus.has(l.source) && focus.has(l.target));
+                  return (
+                    <line
+                      key={`sim-${l.source}-${l.target}`}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={SIMILAR_COLOR}
+                      strokeDasharray="6 4"
+                      strokeWidth={SIMILAR_WIDTH[l.level] * (actif ? 1.4 : 1)}
+                      strokeOpacity={focus && !actif ? 0.15 : 0.85}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
                 {edges.map((e) => {
                   const a = pos(e.source);
                   const b = pos(e.target);
@@ -439,6 +472,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
           node={sel ? byId.get(sel) ?? null : null}
           nodes={nodes}
           edges={edges}
+          similar={similar}
           byId={byId}
           neighbors={neighbors}
           onSelect={(id) => select(id, true)}
@@ -486,6 +520,7 @@ function Details({
   node,
   nodes,
   edges,
+  similar,
   byId,
   neighbors,
   onSelect,
@@ -496,6 +531,7 @@ function Details({
   node: GraphNode | null;
   nodes: GraphNode[];
   edges: Edge[];
+  similar: SimilarLink[];
   byId: Map<string, GraphNode>;
   neighbors: Map<string, Set<string>>;
   onSelect: (id: string) => void;
@@ -532,7 +568,7 @@ function Details({
       <div>
         <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">Explore the graph</h3>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          {docs.length} documents ({docs.filter((d) => kindOf(d) === "paper").length} corpus articles, {docs.filter((d) => kindOf(d) === "source").length} of your sources) and {entities(entites)}.
+          {docs.length} documents ({docs.filter((d) => kindOf(d) === "paper").length} corpus articles, {docs.filter((d) => kindOf(d) === "source").length} of your sources), {entities(entites)} and {similar.length} content link{similar.length === 1 ? "" : "s"} between your sources.
         </p>
         <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">Click a document or an entity to see its relations and the exact sentences that support them.</p>
         {top.length > 0 && (
@@ -584,7 +620,12 @@ function Details({
             )}
           </p>
         )}
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{entities(liens.map((e) => byId.get(e.target)!).filter(Boolean))} validated in this document</p>
+        {liens.length > 0 ? (
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{entities(liens.map((e) => byId.get(e.target)!).filter(Boolean))} validated in this document</p>
+        ) : (
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">No validated entity yet: approve its proposals in the Review tab, or extract it with the Document Agent.</p>
+        )}
+        <RelatedSources node={node} similar={similar} edges={edges} byId={byId} onSelect={onSelect} />
         {ENTITY_TYPES.map((ty) => {
           const duType = liens.filter((e) => byId.get(e.target)?.type === ty);
           if (duType.length === 0) return null;
@@ -614,7 +655,7 @@ function Details({
   const voisines = new Map<string, number>();
   for (const e of liens) {
     for (const autre of neighbors.get(e.source) ?? []) {
-      if (autre !== node.id) voisines.set(autre, (voisines.get(autre) ?? 0) + 1);
+      if (autre !== node.id && byId.get(autre) && !isDoc(byId.get(autre)!)) voisines.set(autre, (voisines.get(autre) ?? 0) + 1);
     }
   }
   const ensemble = [...voisines.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
@@ -650,6 +691,70 @@ function Details({
             {ensemble.map(([id, n]) => (
               <NodeChip key={id} n={byId.get(id)!} note={`${n} doc${n > 1 ? "s" : ""}`} onSelect={onSelect} />
             ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RelatedSources({
+  node,
+  similar,
+  edges,
+  byId,
+  onSelect,
+}: {
+  node: GraphNode;
+  similar: SimilarLink[];
+  edges: Edge[];
+  byId: Map<string, GraphNode>;
+  onSelect: (id: string) => void;
+}) {
+  const proches = similar.filter((l) => l.source === node.id || l.target === node.id).sort((a, b) => b.score - a.score);
+  const propres = new Set(edges.filter((e) => e.source === node.id).map((e) => e.target));
+  const partages = new Map<string, number>();
+  for (const e of edges) {
+    if (e.source !== node.id && propres.has(e.target)) partages.set(e.source, (partages.get(e.source) ?? 0) + 1);
+  }
+  if (proches.length === 0 && partages.size === 0) return null;
+  return (
+    <div className="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
+      <h4 className="text-xs font-semibold text-gray-800 dark:text-white/90">Linked documents</h4>
+      {proches.length > 0 && (
+        <>
+          <p className="mt-1 text-xs text-gray-400">Similar content, linked automatically from the closest passages of both sources. Read them before relying on the link.</p>
+          <ul className="mt-3 space-y-4">
+            {proches.map((l) => {
+              const autre = l.source === node.id ? l.target : l.source;
+              const [ici, ailleurs] = l.source === node.id ? [[l.passage_a, l.location_a], [l.passage_b, l.location_b]] : [[l.passage_b, l.location_b], [l.passage_a, l.location_a]];
+              const n = byId.get(autre);
+              if (!n) return null;
+              return (
+                <li key={autre}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <NodeChip n={n} onSelect={onSelect} />
+                    <Badge tone={SIMILAR_TONE[l.level]}>{l.level}</Badge>
+                  </div>
+                  <blockquote className="mt-2 line-clamp-4 border-l-2 border-sky-200 pl-3 text-xs text-gray-600 dark:border-sky-500/40 dark:text-gray-300" title={ici[0]}>
+                    <span className="font-medium">Here{ici[1] ? ` (${ici[1]})` : ""}:</span> « {ici[0]} »
+                  </blockquote>
+                  <blockquote className="mt-1.5 line-clamp-4 border-l-2 border-sky-200 pl-3 text-xs text-gray-600 dark:border-sky-500/40 dark:text-gray-300" title={ailleurs[0]}>
+                    <span className="font-medium">There{ailleurs[1] ? ` (${ailleurs[1]})` : ""}:</span> « {ailleurs[0]} »
+                  </blockquote>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {partages.size > 0 && (
+        <>
+          <p className="mt-4 text-xs text-gray-400">Shared validated entities</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[...partages.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .map(([id, n]) => byId.get(id) && <NodeChip key={id} n={byId.get(id)!} note={`${n} shared`} onSelect={onSelect} />)}
           </div>
         </>
       )}
