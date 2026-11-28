@@ -166,7 +166,7 @@ function AgentsPanel({
         </div>
         <div>
           <label htmlFor="kg-corpus" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-            Extract from corpus articles (several minutes each)
+            Extract corpus articles not read yet (several minutes each)
           </label>
           <div className="flex gap-2">
             <input id="kg-corpus" type="number" min={1} max={80} className={inputPill} value={corpusLimit} onChange={(e) => setCorpusLimit(Math.min(80, Math.max(1, Number(e.target.value) || 1)))} />

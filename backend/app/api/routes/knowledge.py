@@ -2,7 +2,7 @@
 Propositions du graphe de connaissances : extraction, suivi, validation et historique.
 
     POST /knowledge/extract/source/{source_id}   lance l'extraction d'un document importé (tâche)
-    POST /knowledge/extract/corpus?limit=N       lance l'extraction de N articles du corpus (tâche)
+    POST /knowledge/extract/corpus?limit=N       lance l'extraction de N articles du corpus pas encore lus (tâche)
     GET  /knowledge/jobs/{job_id}                état et progression d'une tâche
     GET  /knowledge/proposals?status=pending     propositions en attente (ou approved, rejected)
     POST /knowledge/proposals/{id}/approve       approuve et écrit dans Neo4j
@@ -73,10 +73,16 @@ def extract_source(source_id: str, background: BackgroundTasks, db: Session = De
 @router.post("/extract/corpus", status_code=status.HTTP_202_ACCEPTED)
 def extract_corpus(background: BackgroundTasks, limit: int = Query(default=3, ge=1, le=80),
                    db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    """Articles du corpus, un par un. Chaque article prend plusieurs minutes sur CPU : limite faible par défaut."""
-    identifiants = knowledge_jobs.ids_corpus(limit)
-    if not identifiants:
+    """
+    Articles du corpus pas encore lus jusqu'au bout, un par un. Chaque article prend plusieurs
+    minutes sur CPU : limite faible par défaut.
+    """
+    if not knowledge_jobs.ids_corpus(1):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No corpus PDF found")
+    identifiants = knowledge_jobs.ids_corpus(limit, knowledge_jobs.articles_lus(db, user.id))
+    if not identifiants:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="All the corpus articles were already read. Their proposals are in the Review tab.")
     job = _nouvelle_tache(db, user, "corpus", f"{len(identifiants)} articles")
     background.add_task(knowledge_jobs.executer_corpus, job.id, user.id, identifiants)
     return _lire_job(job)
