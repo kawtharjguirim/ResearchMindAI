@@ -104,6 +104,10 @@ def update_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     project = _get_owned(db, project_id, user)
+    # Le Research Twin du projet est supprimé avec lui (aussi sous SQLite, qui n'applique pas ON DELETE CASCADE).
+    from app.models.twin import ResearchTwin, TwinHistory, TwinItem, TwinSuggestion
+    for modele in (TwinItem, TwinSuggestion, TwinHistory, ResearchTwin):
+        db.query(modele).filter(modele.project_id == project.id).delete(synchronize_session=False)
     db.delete(project)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
