@@ -132,7 +132,7 @@ def test_vue_utilisateur_construit_noeuds_et_liens():
     lignes = [
         {"d_id": "2100.00001", "d_titre": "arXiv:2100.00001", "e_type": "Method", "e_id": "fictifnet",
          "e_nom": "FictifNet", "relation": "USES", "phrase": "le modèle FictifNet", "location": "p. 2",
-         "document_key": "corpus:2100.00001"},
+         "document_key": "corpus:2100.00001", "domaine": "cs.LG", "date": "2026-01-01T00:00:00"},
         {"d_id": "2100.00001", "d_titre": "arXiv:2100.00001", "e_type": "Dataset", "e_id": "jeutest",
          "e_nom": "JeuTest", "relation": "USES", "phrase": "le jeu JeuTest", "location": "p. 3",
          "document_key": "corpus:2100.00001"},
@@ -159,3 +159,5 @@ def test_vue_utilisateur_construit_noeuds_et_liens():
     assert {n["id"] for n in vue["nodes"]} == {"doc:2100.00001", "Method:fictifnet", "Dataset:jeutest"}
     assert len(vue["edges"]) == 2
     assert vue["edges"][0]["phrase"] == "le modèle FictifNet"
+    assert vue["edges"][0]["date"] == "2026-01-01T00:00:00" and vue["edges"][1]["date"] == ""
+    assert next(n for n in vue["nodes"] if n["id"] == "doc:2100.00001")["domain"] == "cs.LG"

@@ -188,6 +188,13 @@ def ajouter_proposition(driver, proposition: dict, owner: str) -> None:
         session.run(cypher, parametres).consume()
 
 
+def _date_iso(valeur) -> str:
+    """Date d'une relation en texte ISO : Neo4j renvoie son propre type DateTime, que JSON ne sait pas écrire."""
+    if not valeur:
+        return ""
+    return valeur.iso_format() if hasattr(valeur, "iso_format") else str(valeur)
+
+
 def vue_utilisateur(driver, owner: str, limite: int = 300) -> dict:
     """
     Graphe validé d'un utilisateur, pour l'affichage : documents, entités approuvées et relations.
@@ -198,7 +205,8 @@ def vue_utilisateur(driver, owner: str, limite: int = 300) -> dict:
         "MATCH (d)-[r]->(e) WHERE r.owner = $owner AND type(r) IN ['USES', 'EVALUATES', 'MENTIONS'] "
         "RETURN coalesce(d.id, d.cle) AS d_id, coalesce(d.titre, d.id, d.cle) AS d_titre, "
         "labels(e)[0] AS e_type, e.nom_normal AS e_id, e.nom AS e_nom, type(r) AS relation, "
-        "r.phrase AS phrase, r.location AS location, r.document_key AS document_key "
+        "r.phrase AS phrase, r.location AS location, r.document_key AS document_key, "
+        "d.domaine AS domaine, r.date AS date "
         "LIMIT $limite"
     )
     noeuds: dict[str, dict] = {}
@@ -207,10 +215,11 @@ def vue_utilisateur(driver, owner: str, limite: int = 300) -> dict:
         for ligne in session.run(cypher, {"owner": owner, "limite": limite}):
             doc = f"doc:{ligne['d_id']}"
             entite = f"{ligne['e_type']}:{ligne['e_id']}"
+            # domaine : discipline d'un article du corpus (vide pour un document importé).
             noeuds.setdefault(doc, {"id": doc, "type": "Document", "label": ligne["d_titre"],
-                                    "document_key": ligne["document_key"]})
+                                    "document_key": ligne["document_key"], "domain": ligne.get("domaine") or ""})
             noeuds.setdefault(entite, {"id": entite, "type": ligne["e_type"], "label": ligne["e_nom"]})
             liens.append({"source": doc, "target": entite, "relation": ligne["relation"],
                           "phrase": ligne["phrase"], "location": ligne["location"],
-                          "document_key": ligne["document_key"]})
+                          "document_key": ligne["document_key"], "date": _date_iso(ligne.get("date"))})
     return {"nodes": list(noeuds.values()), "edges": liens}

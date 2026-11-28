@@ -34,8 +34,9 @@ export type Job = {
   updated_at: string;
 };
 
-export type GraphNode = { id: string; type: "Document" | EntityType; label: string; document_key?: string };
-export type GraphEdge = { source: string; target: string; relation: string; phrase: string; location: string; document_key: string };
+// domain : discipline d'un article du corpus ; date : date d'extraction de la relation (ISO).
+export type GraphNode = { id: string; type: "Document" | EntityType; label: string; document_key?: string; domain?: string };
+export type GraphEdge = { source: string; target: string; relation: string; phrase: string; location: string; document_key: string; date?: string };
 export type GraphView = { nodes: GraphNode[]; edges: GraphEdge[] };
 
 export const ENTITY_TYPES: EntityType[] = ["Method", "Dataset", "Result", "Concept"];
