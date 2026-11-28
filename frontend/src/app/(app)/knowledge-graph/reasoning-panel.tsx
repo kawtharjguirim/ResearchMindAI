@@ -46,7 +46,7 @@ function examples(view: GraphView | null): Example[] {
   return liste;
 }
 
-function EvidenceLine({ l }: { l: EvidenceLink }) {
+export function EvidenceLine({ l }: { l: EvidenceLink }) {
   return (
     <li className="text-sm">
       <p className="text-xs text-gray-500 dark:text-gray-400">

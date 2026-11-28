@@ -90,4 +90,26 @@ export const knowledgeApi = {
   reject: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/reject`, { method: "POST" }),
   history: () => request<Proposal[]>("/knowledge/history"),
   reason: (body: ReasonRequest) => request<ReasonResponse>("/knowledge-graph/reason", { method: "POST", body: JSON.stringify(body) }),
+  critic: () => request<CriticReport>("/knowledge-graph/critic"),
+  decide: (body: CriticDecide) => request<CriticDecision>("/knowledge-graph/critic/decide", { method: "POST", body: JSON.stringify(body) }),
+  criticHistory: () => request<CriticDecision[]>("/knowledge-graph/critic/history"),
 };
+
+// ---------- Critic Agent ----------
+
+export type IssueKind = "contradiction" | "duplicate" | "type_conflict" | "weak_evidence";
+export type CriticAction = "merge" | "remove" | "dismiss";
+export type CriticIssue = {
+  key: string;
+  kind: IssueKind;
+  title: string;
+  explanation: string;
+  nodes: { id: string; label: string; type: string; documents: number }[];
+  links: EvidenceLink[];
+  actions: CriticAction[];
+  suggested_keep: string | null;
+  target: { document_id: string; entity_id: string; location: string } | null;
+};
+export type CriticReport = { counts: Record<IssueKind, number>; issues: CriticIssue[]; total: number; steps: string[] };
+export type CriticDecide = { key: string; action: CriticAction; keep?: string };
+export type CriticDecision = { key: string; kind: IssueKind; decision: "merged" | "removed" | "dismissed"; summary: string; created_at: string | null };

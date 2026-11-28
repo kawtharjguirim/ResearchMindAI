@@ -32,6 +32,8 @@ type Gesture = { kind: "pan"; x0: number; y0: number; t0: Transform; moved: bool
 const isDoc = (n: GraphNode) => n.type === "Document";
 const kindOf = (n: GraphNode): Kind => (n.document_key?.startsWith("corpus:") ? "paper" : "source");
 const colorOf = (n: GraphNode) => (isDoc(n) ? KIND_COLOR[kindOf(n)] : TYPE_COLOR[n.type as EntityType]);
+// Couleur d'un nœud d'après son seul type (les documents prennent la couleur des articles du corpus).
+export const typeColor = (type: string) => TYPE_COLOR[type as EntityType] ?? KIND_COLOR.paper;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const shorten = (s: string, max = 28) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 

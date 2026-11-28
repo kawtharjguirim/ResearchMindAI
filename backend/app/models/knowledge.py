@@ -49,6 +49,41 @@ class KnowledgeProposal(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class CriticDecision(Base):
+    """
+    Décision de l'utilisateur sur un problème signalé par le Critic Agent : fusion, suppression d'une
+    relation, ou signalement écarté. Un problème décidé n'est plus signalé.
+    """
+    __tablename__ = "critic_decisions"
+    __table_args__ = (UniqueConstraint("user_id", "issue_key", name="uq_decision_critique"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    issue_key: Mapped[str] = mapped_column(String(700), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)       # duplicate, type_conflict, contradiction, weak_evidence
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)   # merged, removed, dismissed
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class EntityAlias(Base):
+    """
+    Nom fusionné dans une autre entité : une proposition approuvée plus tard sous ce nom est écrite
+    sur l'entité gardée, au lieu de recréer le doublon.
+    """
+    __tablename__ = "entity_aliases"
+    __table_args__ = (UniqueConstraint("user_id", "entity_type", "alias_normalized", name="uq_alias_entite"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    alias_normalized: Mapped[str] = mapped_column(String(300), nullable=False)
+    canonical_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    canonical_normalized: Mapped[str] = mapped_column(String(300), nullable=False)
+    canonical_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class KnowledgeJob(Base):
     __tablename__ = "knowledge_jobs"
 

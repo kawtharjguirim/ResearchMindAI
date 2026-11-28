@@ -19,6 +19,7 @@ from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.knowledge import KnowledgeJob, KnowledgeProposal
 from app.models.source import Source
+from app.services import critic
 from app.services import knowledge_graph as kg
 from app.services import knowledge_jobs
 
@@ -106,10 +107,16 @@ def approve(proposal_id: str, db: Session = Depends(get_db), user: CurrentUser =
     p = _proposition_de_l_utilisateur(db, proposal_id, user)
     if p.status != "pending":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Proposal already {p.status}")
+    donnees = _lire_proposition(p) | {"normalized_name": p.normalized_name}
+    # Nom fusionné par le Critic Agent : la proposition rejoint l'entité gardée, sans recréer le doublon.
+    alias = critic.alias_de(db, user.id, p.entity_type, p.normalized_name)
+    if alias is not None:
+        donnees |= {"entity_type": alias.canonical_type, "normalized_name": alias.canonical_normalized,
+                    "name": alias.canonical_name}
     try:
         driver = kg.pilote()
         try:
-            kg.ajouter_proposition(driver, _lire_proposition(p) | {"normalized_name": p.normalized_name}, user.id)
+            kg.ajouter_proposition(driver, donnees, user.id)
         finally:
             driver.close()
     except Exception as e:  # noqa: BLE001 : Neo4j absent : la proposition reste en attente
