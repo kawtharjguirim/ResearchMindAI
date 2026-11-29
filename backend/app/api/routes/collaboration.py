@@ -17,7 +17,8 @@ from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.collaboration import ProjectMember
 from app.models.project import Project
-from app.schemas.collaboration import InvitationRead, MemberInvite, MemberInvited, MemberRead, MemberUpdate
+from app.schemas.collaboration import ActivityRead, InvitationRead, MemberInvite, MemberInvited, MemberRead, MemberUpdate
+from app.services import activity
 from app.services import collaboration as service
 from app.services import courriel
 
@@ -62,6 +63,7 @@ def invite(project_id: str, body: MemberInvite, background: BackgroundTasks, db:
     membre = ProjectMember(project_id=projet.id, email=body.email, role=body.role, status="pending",
                            invited_by=user.id)
     db.add(membre)
+    activity.journaliser(db, projet.id, user.id, "member_invited", f"Invited {membre.email} as {membre.role}")
     db.commit()
     db.refresh(membre)
     # Email envoyé après la réponse : un SMTP lent ou en panne ne bloque pas l'invitation.
@@ -75,6 +77,7 @@ def change_role(project_id: str, membre_id: str, body: MemberUpdate, db: Session
     service.acces(db, project_id, user, "owner")
     membre = _membre(db, project_id, membre_id)
     membre.role = body.role
+    activity.journaliser(db, project_id, user.id, "member_role", f"Changed {membre.email} to {membre.role}")
     db.commit()
     db.refresh(membre)
     return _lire_membre(membre)
@@ -87,6 +90,12 @@ def remove(project_id: str, membre_id: str, db: Session = Depends(get_db),
     membre = _membre(db, project_id, membre_id)
     if role != "owner" and membre.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can remove other members.")
+    if membre.status == "pending":
+        activity.journaliser(db, project_id, user.id, "invitation_cancelled", f"Cancelled the invitation for {membre.email}")
+    elif role == "owner":
+        activity.journaliser(db, project_id, user.id, "member_removed", f"Removed {membre.email}")
+    else:
+        activity.journaliser(db, project_id, user.id, "member_left", "Left the project")
     db.delete(membre)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -102,6 +111,7 @@ def accept(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser 
     membre, projet = service.invitation_de(db, invitation_id, user)
     membre.user_id = user.id
     membre.status = "active"
+    activity.journaliser(db, membre.project_id, user.id, "member_joined", f"Joined as {membre.role}")
     db.commit()
     db.refresh(membre)
     return _lire_invitation(membre, projet)
@@ -113,3 +123,10 @@ def decline(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser
     db.delete(membre)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/projects/{project_id}/activity", response_model=list[ActivityRead])
+def project_activity(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Qui a fait quoi sur le projet, du plus récent au plus ancien. Lecture pour tout membre."""
+    service.acces(db, project_id, user, "reader")
+    return activity.lire(db, project_id)

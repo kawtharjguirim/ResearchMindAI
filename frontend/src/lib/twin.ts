@@ -68,7 +68,8 @@ export type Suggestion = {
   decided_at: string | null;
 };
 
-export type HistoryEvent = { id: string; action: string; section: string; summary: string; created_at: string };
+// actor : email de l'auteur du changement, ou « A member » s'il n'est pas connu.
+export type HistoryEvent = { id: string; action: string; section: string; summary: string; created_at: string; actor?: string };
 
 // Citation d'une réponse de l'assistant : nouvel élément (section et titre) ou preuve jointe à un élément (item_id).
 export type AnswerToTwin = {

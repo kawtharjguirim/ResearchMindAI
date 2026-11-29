@@ -16,7 +16,11 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from sqlalchemy.orm import Session
+
 from app.core.config import Settings, get_settings
+from app.db.session import get_db
+from app.services import activity
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -68,17 +72,21 @@ def decode_token(token: str, settings: Settings) -> dict:
 def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
 ) -> CurrentUser:
     if creds is None or creds.scheme.lower() != "bearer":
         raise _unauthorized("Missing bearer token")
 
     payload = decode_token(creds.credentials, settings)
     metadata = payload.get("user_metadata") or {}
-    return CurrentUser(
+    user = CurrentUser(
         id=payload["sub"],
         email=payload.get("email"),
         full_name=metadata.get("full_name") or metadata.get("name"),
     )
+    # Annuaire : permet d'afficher qui a fait une action (phase 5).
+    activity.memoriser_utilisateur(db, user.id, user.email, user.full_name)
+    return user
 
 
 def _unauthorized(detail: str) -> HTTPException:

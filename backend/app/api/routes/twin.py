@@ -41,7 +41,7 @@ from app.schemas.twin import (
     TwinUpdate,
     statut_par_defaut,
 )
-from app.services import collaboration
+from app.services import activity, collaboration
 from app.services import twin as service
 from app.services import twin_suggestions
 
@@ -287,9 +287,9 @@ def history(project_id: str, db: Session = Depends(get_db), user: CurrentUser = 
     """Changements validés du Twin, et sources ajoutées au projet, du plus récent au plus ancien."""
     project, _ = collaboration.acces(db, project_id, user, "reader")
     evenements = [{"id": h.id, "action": h.action, "section": h.section, "summary": h.summary,
-                   "created_at": h.created_at}
+                   "created_at": h.created_at, "actor": activity.libelle(db, h.user_id)}
                   for h in db.scalars(select(TwinHistory).where(TwinHistory.project_id == project.id)).all()]
     evenements += [{"id": s.id, "action": "source_added", "section": "", "summary": f"Source added: {s.title}",
-                    "created_at": s.created_at}
+                    "created_at": s.created_at, "actor": activity.libelle(db, s.user_id)}
                    for s in db.scalars(select(Source).where(Source.project_id == project.id)).all()]
     return sorted(evenements, key=lambda e: e["created_at"], reverse=True)

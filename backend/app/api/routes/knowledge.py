@@ -25,7 +25,7 @@ from app.models.knowledge import KnowledgeJob, KnowledgeProposal
 from app.models.source import Source
 from app.services import collaboration, critic
 from app.services import knowledge_graph as kg
-from app.services import knowledge_jobs, portee
+from app.services import activity, knowledge_jobs, portee
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -75,6 +75,14 @@ def _proposition_accessible(db: Session, proposition_id: str, user: CurrentUser,
     return p
 
 
+def _journaliser_decision(db: Session, p: KnowledgeProposal, user_id: str, decision: str) -> None:
+    """Décision sur une proposition d'un graphe de projet, notée dans le journal du projet."""
+    projet = portee.projet_de(p.user_id)
+    if projet:
+        activity.journaliser(db, projet, user_id, f"proposal_{decision}",
+                             f"{decision.capitalize()} « {p.name} » from « {p.document_title} »")
+
+
 @router.post("/extract/source/{source_id}", status_code=status.HTTP_202_ACCEPTED)
 def extract_source(source_id: str, background: BackgroundTasks, db: Session = Depends(get_db),
                    user: CurrentUser = Depends(get_current_user)):
@@ -86,6 +94,9 @@ def extract_source(source_id: str, background: BackgroundTasks, db: Session = De
     if source.status.value != "ready":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Source is not ready")
     cible = portee.de_source(source)
+    if portee.projet_de(cible):
+        activity.journaliser(db, portee.projet_de(cible), user.id, "extraction_started",
+                             f"Started the extraction of « {source.title} »")
     job = _nouvelle_tache(db, cible, "source", source_id)
     background.add_task(knowledge_jobs.executer_source, job.id, cible, source_id)
     return _lire_job(job)
@@ -161,6 +172,9 @@ def approve_verified(project: str | None = None, db: Session = Depends(get_db),
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail=f"Neo4j unavailable ({type(e).__name__}) after {faites} approvals. "
                                    "The other proposals stay pending.") from e
+    if faites and portee.projet_de(cible):
+        activity.journaliser(db, portee.projet_de(cible), user.id, "proposals_approved",
+                             f"Approved {faites} verified proposal(s)")
     db.commit()
     return {"approved": faites}
 
@@ -182,6 +196,7 @@ def approve(proposal_id: str, db: Session = Depends(get_db), user: CurrentUser =
                             detail=f"Neo4j unavailable ({type(e).__name__}). The proposal stays pending.") from e
     p.status = "approved"
     p.decided_at = datetime.now(timezone.utc)
+    _journaliser_decision(db, p, user.id, "approved")
     db.commit()
     return _lire_proposition(p)
 
@@ -193,6 +208,7 @@ def reject(proposal_id: str, db: Session = Depends(get_db), user: CurrentUser = 
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Proposal already {p.status}")
     p.status = "rejected"
     p.decided_at = datetime.now(timezone.utc)
+    _journaliser_decision(db, p, user.id, "rejected")
     db.commit()
     return _lire_proposition(p)
 

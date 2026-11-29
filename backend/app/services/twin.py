@@ -12,13 +12,15 @@ from app.models.project import Project
 from app.models.source import Chunk, Source
 from app.models.twin import ResearchTwin, TwinHistory, TwinItem, TwinSuggestion
 from app.schemas.twin import statut_par_defaut
-from app.services import extraction
+from app.services import activity, extraction
 
 MOTS_CITATION_MINIMUM = 3   # une citation plus courte ne prouve rien
 
 
 def historiser(db: Session, project: Project, user_id: str, action: str, summary: str, section: str = "") -> None:
     db.add(TwinHistory(project_id=project.id, user_id=user_id, action=action, section=section, summary=summary[:2000]))
+    # Les changements du Twin figurent aussi dans le journal du projet (qui a fait quoi).
+    activity.journaliser(db, project.id, user_id, action, summary)
 
 
 def obtenir_twin(db: Session, project: Project, user_id: str) -> ResearchTwin:
