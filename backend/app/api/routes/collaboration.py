@@ -1,0 +1,112 @@
+"""
+Partage d'un projet : membres, invitations et rôles (phase 1).
+
+    GET    /projects/{id}/members                  membres et invitations (tout membre)
+    POST   /projects/{id}/members                  invite une personne par email (propriétaire)
+    PATCH  /projects/{id}/members/{membre_id}      change le rôle d'un membre (propriétaire)
+    DELETE /projects/{id}/members/{membre_id}      retire un membre, annule une invitation, ou quitte (propriétaire, ou le membre lui-même)
+    GET    /me/invitations                         invitations reçues, en attente
+    POST   /me/invitations/{id}/accept             accepte une invitation
+    POST   /me/invitations/{id}/decline            refuse une invitation
+"""
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.auth import CurrentUser, get_current_user
+from app.db.session import get_db
+from app.models.collaboration import ProjectMember
+from app.models.project import Project
+from app.schemas.collaboration import InvitationRead, MemberInvite, MemberRead, MemberUpdate
+from app.services import collaboration as service
+
+router = APIRouter(tags=["collaboration"])
+
+
+def _lire_membre(m: ProjectMember) -> dict:
+    return {"id": m.id, "email": m.email, "role": m.role, "status": m.status, "invited_at": m.created_at}
+
+
+def _lire_invitation(membre: ProjectMember, projet: Project) -> dict:
+    return {"id": membre.id, "project_id": projet.id, "project_title": projet.title,
+            "role": membre.role, "invited_at": membre.created_at}
+
+
+def _membre(db: Session, project_id: str, membre_id: str) -> ProjectMember:
+    membre = db.scalar(select(ProjectMember).where(ProjectMember.id == membre_id,
+                                                   ProjectMember.project_id == project_id))
+    if membre is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+    return membre
+
+
+@router.get("/projects/{project_id}/members", response_model=list[MemberRead])
+def list_members(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    service.acces(db, project_id, user, "reader")
+    lignes = db.scalars(select(ProjectMember).where(ProjectMember.project_id == project_id)
+                        .order_by(ProjectMember.created_at)).all()
+    return [_lire_membre(m) for m in lignes]
+
+
+@router.post("/projects/{project_id}/members", response_model=MemberRead, status_code=status.HTTP_201_CREATED)
+def invite(project_id: str, body: MemberInvite, db: Session = Depends(get_db),
+           user: CurrentUser = Depends(get_current_user)):
+    projet, _ = service.acces(db, project_id, user, "owner")
+    if user.email and body.email == user.email.lower():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="You already own this project.")
+    deja = db.scalar(select(ProjectMember.id).where(ProjectMember.project_id == projet.id,
+                                                    ProjectMember.email == body.email))
+    if deja:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This person is already invited to the project.")
+    membre = ProjectMember(project_id=projet.id, email=body.email, role=body.role, status="pending",
+                           invited_by=user.id)
+    db.add(membre)
+    db.commit()
+    db.refresh(membre)
+    return _lire_membre(membre)
+
+
+@router.patch("/projects/{project_id}/members/{membre_id}", response_model=MemberRead)
+def change_role(project_id: str, membre_id: str, body: MemberUpdate, db: Session = Depends(get_db),
+                user: CurrentUser = Depends(get_current_user)):
+    service.acces(db, project_id, user, "owner")
+    membre = _membre(db, project_id, membre_id)
+    membre.role = body.role
+    db.commit()
+    db.refresh(membre)
+    return _lire_membre(membre)
+
+
+@router.delete("/projects/{project_id}/members/{membre_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove(project_id: str, membre_id: str, db: Session = Depends(get_db),
+           user: CurrentUser = Depends(get_current_user)):
+    _, role = service.acces(db, project_id, user, "reader")
+    membre = _membre(db, project_id, membre_id)
+    if role != "owner" and membre.user_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can remove other members.")
+    db.delete(membre)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/me/invitations", response_model=list[InvitationRead])
+def my_invitations(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    return [_lire_invitation(m, p) for m, p in service.invitations_de(db, user)]
+
+
+@router.post("/me/invitations/{invitation_id}/accept", response_model=InvitationRead)
+def accept(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    membre, projet = service.invitation_de(db, invitation_id, user)
+    membre.user_id = user.id
+    membre.status = "active"
+    db.commit()
+    db.refresh(membre)
+    return _lire_invitation(membre, projet)
+
+
+@router.post("/me/invitations/{invitation_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+def decline(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    membre, _ = service.invitation_de(db, invitation_id, user)
+    db.delete(membre)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

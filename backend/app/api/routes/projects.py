@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
+from app.models.collaboration import ProjectMember
 from app.models.project import Project
 from app.schemas.project import DashboardStats, ProjectCreate, ProjectRead, ProjectUpdate
+from app.services import collaboration as service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -18,9 +20,10 @@ def _join(lines: list[str]) -> str:
     return "\n".join(lines)
 
 
-def to_read(p: Project) -> ProjectRead:
+def to_read(p: Project, role: str = "owner") -> ProjectRead:
     return ProjectRead(
         id=p.id,
+        role=role,
         title=p.title,
         problem=p.problem,
         research_question=p.research_question,
@@ -43,15 +46,13 @@ def _get_owned(db: Session, project_id: str, user: CurrentUser) -> Project:
 
 @router.get("", response_model=list[ProjectRead])
 def list_projects(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    rows = db.scalars(
-        select(Project).where(Project.user_id == user.id).order_by(Project.updated_at.desc())
-    ).all()
-    return [to_read(p) for p in rows]
+    """Projets dont on est propriétaire, et projets partagés avec soi (avec le rôle)."""
+    return [to_read(p, role) for p, role in service.projets_accessibles(db, user)]
 
 
 @router.get("/stats", response_model=DashboardStats)
 def project_stats(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    count = db.scalar(select(func.count()).select_from(Project).where(Project.user_id == user.id)) or 0
+    count = len(service.projets_accessibles(db, user))
     # Sources, questions and suggestions arrive with their own modules.
     return DashboardStats(active_projects=count, indexed_sources=0, questions_asked=0, pending_suggestions=0)
 
@@ -76,7 +77,8 @@ def create_project(
 
 @router.get("/{project_id}", response_model=ProjectRead)
 def get_project(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    return to_read(_get_owned(db, project_id, user))
+    projet, role = service.acces(db, project_id, user, "reader")
+    return to_read(projet, role)
 
 
 @router.patch("/{project_id}", response_model=ProjectRead)
@@ -86,7 +88,7 @@ def update_project(
     db: Session = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
 ):
-    project = _get_owned(db, project_id, user)
+    project, _ = service.acces(db, project_id, user, "editor")
     data = body.model_dump(exclude_unset=True)
     for key in ("objectives", "hypotheses"):
         if data.get(key) is not None:
@@ -103,10 +105,10 @@ def update_project(
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
-    # Le Research Twin du projet est supprimé avec lui (aussi sous SQLite, qui n'applique pas ON DELETE CASCADE).
+    project, _ = service.acces(db, project_id, user, "owner")
+    # Le Research Twin et les membres sont supprimés avec le projet (aussi sous SQLite, qui n'applique pas ON DELETE CASCADE).
     from app.models.twin import ResearchTwin, TwinHistory, TwinItem, TwinSuggestion
-    for modele in (TwinItem, TwinSuggestion, TwinHistory, ResearchTwin):
+    for modele in (ProjectMember, TwinItem, TwinSuggestion, TwinHistory, ResearchTwin):
         db.query(modele).filter(modele.project_id == project.id).delete(synchronize_session=False)
     db.delete(project)
     db.commit()
