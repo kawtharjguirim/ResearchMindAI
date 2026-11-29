@@ -15,7 +15,7 @@ colle maintenant au contrat {reponse, citations[], verifie} demandé pour toutes
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.routes.sources import get_owned_source, require_video_dependencies
+from app.api.routes.sources import get_accessible_source, require_video_dependencies
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.source import Source, SourceStatus, SourceType
@@ -72,7 +72,7 @@ def answer(body: AnswerRequest, db: Session = Depends(get_db), user: CurrentUser
         except RagIndisponible as e:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
 
-    source = get_owned_source(db, body.source_id, user)
+    source = get_accessible_source(db, body.source_id, user)
     if source.status != SourceStatus.ready:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail=f"Source is not ready (status: {source.status.value})")

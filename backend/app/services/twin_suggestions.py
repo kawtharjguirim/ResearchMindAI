@@ -17,6 +17,7 @@ from app.models.project import Project
 from app.models.source import Source, SourceStatus
 from app.models.twin import TwinSuggestion
 from app.services import extraction
+from app.services.collaboration import role_de
 from app.services.knowledge_jobs import passages_source
 from app.services.video import llm
 
@@ -139,7 +140,9 @@ def executer(job_id: str, user_id: str, project_id: str) -> None:
     """Tâche de fond : suggestions pour un projet. Ne lève jamais : l'erreur va dans la tâche."""
     with SessionLocal() as db:
         job = db.get(KnowledgeJob, job_id)
-        project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user_id))
+        project = db.scalar(select(Project).where(Project.id == project_id))
+        if project is not None and role_de(db, project, user_id) is None:
+            project = None      # plus accès au projet (retiré entre-temps, ou projet supprimé)
         if job is None:
             return
 

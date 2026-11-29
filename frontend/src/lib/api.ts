@@ -6,6 +6,7 @@ export type ProjectStatus = "in_progress" | "literature_review" | "writing";
 
 export type Project = {
   id: string;
+  role?: string; // owner, editor ou reader : un lecteur ne peut ni ajouter ni supprimer de source
   title: string;
   problem: string;
   research_question: string;

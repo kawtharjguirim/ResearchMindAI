@@ -1,19 +1,19 @@
 """
-Recherche seule (sans génération) sur les sources de l'utilisateur : vidéos réelles
+Recherche seule (sans génération) sur les sources de l'utilisateur et de ses projets partagés : vidéos réelles
 (app.services.video.search, recherche hybride BM25+E5+reranker) et sources papier
 (app.services.papers : corpus arXiv réel si rag/ est disponible, sinon résultats simulés).
 
     POST /search  {"query": "...", "source_id": "..." (optionnel), "top_k": 5}
 """
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.source import Chunk, Source, SourceStatus
 from app.schemas.source import SearchRequest, SearchResult
-from app.services import papers
+from app.services import collaboration, papers
 from app.services.rag_corpus import RagIndisponible
 from app.services.video import pipeline
 
@@ -38,13 +38,17 @@ def search(body: SearchRequest, db: Session = Depends(get_db), user: CurrentUser
         if body.source_id:
             if papers.is_paper_id(body.source_id):
                 return [SearchResult(**r) for r in papers.search(body.query, body.source_id, body.top_k)]
-            source = db.scalar(select(Source).where(Source.id == body.source_id, Source.user_id == user.id,
-                                                     Source.status == SourceStatus.ready))
-            return _search_video(db, source, body.query, body.top_k) if source else []
+            source = db.get(Source, body.source_id)
+            prete = source is not None and source.status == SourceStatus.ready
+            if prete and collaboration.peut_lire_source(db, source, user):
+                return _search_video(db, source, body.query, body.top_k)
+            return []
 
         # Pas de source précisée : toutes les vidéos prêtes de l'utilisateur, plus les sources papier.
         resultats: list[SearchResult] = []
-        sources = db.scalars(select(Source).where(Source.user_id == user.id, Source.status == SourceStatus.ready)).all()
+        ids = [p.id for p, _ in collaboration.projets_accessibles(db, user)]
+        sources = db.scalars(select(Source).where(Source.status == SourceStatus.ready,
+                                                  or_(Source.user_id == user.id, Source.project_id.in_(ids)))).all()
         for source in sources:
             resultats += _search_video(db, source, body.query, body.top_k)
         resultats += [SearchResult(**r) for r in papers.search(body.query, None, body.top_k)]

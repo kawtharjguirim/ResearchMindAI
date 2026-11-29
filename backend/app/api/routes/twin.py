@@ -12,6 +12,8 @@ Research Twin d'un projet : fiche, éléments par section, suggestions de l'IA e
     POST   /projects/{id}/twin/suggestions/{sid}/accept accepte, éventuellement après modification
     POST   /projects/{id}/twin/suggestions/{sid}/reject rejette
     GET    /projects/{id}/twin/history                  chronologie (changements validés, sources ajoutées)
+
+Droits : tout membre lit le Twin ; seul le propriétaire et les éditeurs le modifient.
 """
 from datetime import datetime, timezone
 
@@ -19,7 +21,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.routes.projects import _get_owned
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.knowledge import KnowledgeJob
@@ -40,6 +41,7 @@ from app.schemas.twin import (
     TwinUpdate,
     statut_par_defaut,
 )
+from app.services import collaboration
 from app.services import twin as service
 from app.services import twin_suggestions
 
@@ -75,14 +77,14 @@ def _lire_suggestion(s: TwinSuggestion) -> dict:
 
 @router.get("", response_model=TwinRead)
 def get_twin(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
-    return service.lire(db, project, service.obtenir_twin(db, project, user.id))
+    project, role = collaboration.acces(db, project_id, user, "reader")
+    return {**service.lire(db, project, service.obtenir_twin(db, project, user.id)), "role": role}
 
 
 @router.patch("", response_model=TwinRead)
 def update_twin(project_id: str, body: TwinUpdate, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, role = collaboration.acces(db, project_id, user, "editor")
     twin = service.obtenir_twin(db, project, user.id)
     changes = body.model_dump(exclude_unset=True)
     if "title" in changes and changes["title"] is not None:
@@ -100,13 +102,13 @@ def update_twin(project_id: str, body: TwinUpdate, db: Session = Depends(get_db)
     if {"title", "description", "status", "progress", "main_objective"} & changes.keys():
         service.historiser(db, project, user.id, "overview_updated", "Project overview updated", "overview")
     db.commit()
-    return service.lire(db, project, twin)
+    return {**service.lire(db, project, twin), "role": role}
 
 
 @router.post("/items", response_model=TwinItemRead, status_code=status.HTTP_201_CREATED)
 def create_item(project_id: str, body: TwinItemCreate, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     service.obtenir_twin(db, project, user.id)
     item = TwinItem(project_id=project.id, user_id=user.id, section=body.section, title=body.title,
                     description=body.description, status=body.status or statut_par_defaut(body.section),
@@ -126,7 +128,7 @@ def create_item(project_id: str, body: TwinItemCreate, db: Session = Depends(get
 @router.patch("/items/{item_id}", response_model=TwinItemRead)
 def update_item(project_id: str, item_id: str, body: TwinItemUpdate, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     item = _element(db, project, item_id)
     changes = body.model_dump(exclude_unset=True)
     statut = changes.get("status")
@@ -158,7 +160,7 @@ def update_item(project_id: str, item_id: str, body: TwinItemUpdate, db: Session
 @router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(project_id: str, item_id: str, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     item = _element(db, project, item_id)
     service.historiser(db, project, user.id, "item_deleted",
                        f"{NOMS_SECTIONS[item.section]} removed: {item.title}", item.section)
@@ -179,11 +181,12 @@ def add_from_answer(project_id: str, body: AnswerToTwin, response: Response, db:
     Ajoute au Twin la citation d'une réponse de l'assistant : nouvel élément (201), ou preuve
     jointe à un élément existant (200). La citation doit se trouver dans la source : sinon 422.
     """
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     service.obtenir_twin(db, project, user.id)
-    source = db.scalar(select(Source).where(Source.id == body.source_id, Source.user_id == user.id))
+    source = db.get(Source, body.source_id)
     if source is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+    collaboration.acces_source(db, source, user, "reader")   # la citation peut venir d'une source partagée
     extrait = " ".join(body.excerpt.split())
     if not service.citation_dans_la_source(db, source, extrait):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -221,7 +224,7 @@ def add_from_answer(project_id: str, body: AnswerToTwin, response: Response, db:
 @router.post("/suggestions/generate", status_code=status.HTTP_202_ACCEPTED)
 def generate_suggestions(project_id: str, background: BackgroundTasks, db: Session = Depends(get_db),
                          user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     service.obtenir_twin(db, project, user.id)
     job = KnowledgeJob(user_id=user.id, kind="twin", target=project.id)
     db.add(job)
@@ -236,7 +239,7 @@ def generate_suggestions(project_id: str, background: BackgroundTasks, db: Sessi
 def list_suggestions(project_id: str,
                      status_filtre: str = Query(default="pending", alias="status", pattern="^(pending|accepted|rejected)$"),
                      db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "reader")
     lignes = db.scalars(select(TwinSuggestion).where(TwinSuggestion.project_id == project.id,
                                                      TwinSuggestion.status == status_filtre)
                         .order_by(TwinSuggestion.created_at.desc())).all()
@@ -246,7 +249,7 @@ def list_suggestions(project_id: str,
 @router.post("/suggestions/{suggestion_id}/accept", response_model=TwinItemRead)
 def accept_suggestion(project_id: str, suggestion_id: str, body: SuggestionAccept | None = None,
                       db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     s = _suggestion(db, project, suggestion_id)
     body = body or SuggestionAccept()
     section = body.section or s.section
@@ -271,7 +274,7 @@ def accept_suggestion(project_id: str, suggestion_id: str, body: SuggestionAccep
 @router.post("/suggestions/{suggestion_id}/reject", response_model=SuggestionRead)
 def reject_suggestion(project_id: str, suggestion_id: str, db: Session = Depends(get_db),
                       user: CurrentUser = Depends(get_current_user)):
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "editor")
     s = _suggestion(db, project, suggestion_id)
     s.status, s.decided_at = "rejected", datetime.now(timezone.utc)
     service.historiser(db, project, user.id, "suggestion_rejected", f"Suggestion rejected: {s.title}", s.section)
@@ -282,7 +285,7 @@ def reject_suggestion(project_id: str, suggestion_id: str, db: Session = Depends
 @router.get("/history", response_model=list[HistoryRead])
 def history(project_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Changements validés du Twin, et sources ajoutées au projet, du plus récent au plus ancien."""
-    project = _get_owned(db, project_id, user)
+    project, _ = collaboration.acces(db, project_id, user, "reader")
     evenements = [{"id": h.id, "action": h.action, "section": h.section, "summary": h.summary,
                    "created_at": h.created_at}
                   for h in db.scalars(select(TwinHistory).where(TwinHistory.project_id == project.id)).all()]

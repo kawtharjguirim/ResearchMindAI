@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/icons";
@@ -13,6 +13,9 @@ import { STATUSES, twinApi, type HistoryEvent, type ItemInput, type Section, typ
 const POLL_MS = 3000;
 const field = "w-full rounded-2xl border border-gray-300 bg-transparent px-4 py-3 text-sm text-gray-800 placeholder:text-gray-400 focus:border-primary-300 focus:outline-0 dark:border-gray-700 dark:text-white/90";
 const labelCls = "mb-1.5 block text-xs font-medium text-gray-700 dark:text-gray-300";
+
+// Vrai quand l'utilisateur ne fait que consulter le projet (rôle lecteur) : les actions de modification sont masquées.
+const LectureSeuleContext = createContext(false);
 
 const PROJECT_STATUS: Record<ProjectStatus, string> = { in_progress: "In progress", literature_review: "Literature review", writing: "Writing" };
 
@@ -253,6 +256,7 @@ function ItemForm({ section, initial, onSubmit, onCancel }: { section: Section; 
 function ItemCard({ item, onEdit, onDelete }: { item: TwinItem; onEdit: () => void; onDelete: () => void }) {
   const info = SECTIONS[item.section];
   const statut = STATUS_LABEL[item.status];
+  const lectureSeule = useContext(LectureSeuleContext);
   return (
     <li className="rounded-2xl border border-gray-100 p-4 dark:border-white/5">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -262,6 +266,7 @@ function ItemCard({ item, onEdit, onDelete }: { item: TwinItem; onEdit: () => vo
           {item.origin === "suggestion" && <Badge tone="violet">From a source</Badge>}
           {item.origin === "assistant" && <Badge tone="blue">From the assistant</Badge>}
         </div>
+        {!lectureSeule && (
         <div className="flex gap-1">
           <button type="button" onClick={onEdit} className="rounded-full px-2.5 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-white/10">
             Edit
@@ -270,6 +275,7 @@ function ItemCard({ item, onEdit, onDelete }: { item: TwinItem; onEdit: () => vo
             Delete
           </button>
         </div>
+        )}
       </div>
       {item.section === "objective" && (
         <div className="mt-2 flex items-center gap-2">
@@ -295,6 +301,7 @@ function ItemCard({ item, onEdit, onDelete }: { item: TwinItem; onEdit: () => vo
 function ItemsSection({ projectId, section, items, onChanged, onGenerate, generating }: { projectId: string; section: Section; items: TwinItem[]; onChanged: () => Promise<void>; onGenerate: () => void; generating: boolean }) {
   const toast = useToast();
   const info = SECTIONS[section];
+  const lectureSeule = useContext(LectureSeuleContext);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -315,7 +322,7 @@ function ItemsSection({ projectId, section, items, onChanged, onGenerate, genera
         <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
           {info.plural} <span className="font-normal text-gray-400">({items.length})</span>
         </h3>
-        {!adding && (
+        {!adding && !lectureSeule && (
           <button type="button" onClick={() => setAdding(true)} className={`${btnSecondary} h-9 px-4`}>
             <Icon name="plus" className="size-4" />
             Add {info.label.toLowerCase()}
@@ -340,6 +347,7 @@ function ItemsSection({ projectId, section, items, onChanged, onGenerate, genera
       {items.length === 0 && !adding ? (
         <div className="mt-3 rounded-2xl border border-dashed border-gray-200 p-6 text-center dark:border-white/10">
           <p className="text-sm text-gray-500 dark:text-gray-400">{info.empty}</p>
+          {!lectureSeule && (
           <div className="mt-3 flex justify-center gap-2">
             <button type="button" onClick={() => setAdding(true)} className={`${btnSecondary} h-9 px-4`}>
               Add manually
@@ -350,6 +358,7 @@ function ItemsSection({ projectId, section, items, onChanged, onGenerate, genera
               </button>
             )}
           </div>
+          )}
         </div>
       ) : (
         <ul className="mt-3 space-y-3">
@@ -381,6 +390,7 @@ function ItemsSection({ projectId, section, items, onChanged, onGenerate, genera
 // ---------- Champs texte de la fiche (question, problématique) ----------
 
 function TextEditor({ fields, twin, onSave }: { fields: { key: keyof Twin; label: string; rows?: number }[]; twin: Twin; onSave: (changes: Partial<Twin>) => Promise<void> }) {
+  const lectureSeule = useContext(LectureSeuleContext);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, String(twin[f.key] ?? "")])));
   const [busy, setBusy] = useState(false);
   const modifie = fields.some((f) => values[f.key] !== String(twin[f.key] ?? ""));
@@ -402,17 +412,20 @@ function TextEditor({ fields, twin, onSave }: { fields: { key: keyof Twin; label
           <label className={labelCls} htmlFor={`f-${String(f.key)}`}>
             {f.label}
           </label>
-          <textarea id={`f-${String(f.key)}`} className={field} rows={f.rows ?? 4} value={values[f.key]} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
+          <textarea id={`f-${String(f.key)}`} className={field} rows={f.rows ?? 4} readOnly={lectureSeule} value={values[f.key]} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
         </div>
       ))}
-      <button type="submit" disabled={!modifie || busy} className={`${btnPrimary} h-10 px-5 disabled:opacity-50`}>
-        {busy ? "Saving…" : "Save changes"}
-      </button>
+      {!lectureSeule && (
+        <button type="submit" disabled={!modifie || busy} className={`${btnPrimary} h-10 px-5 disabled:opacity-50`}>
+          {busy ? "Saving…" : "Save changes"}
+        </button>
+      )}
     </form>
   );
 }
 
 function RelatedQuestions({ twin, onSave }: { twin: Twin; onSave: (changes: Partial<Twin>) => Promise<void> }) {
+  const lectureSeule = useContext(LectureSeuleContext);
   const [nouvelle, setNouvelle] = useState("");
   const questions = twin.related_questions;
   return (
@@ -425,13 +438,16 @@ function RelatedQuestions({ twin, onSave }: { twin: Twin; onSave: (changes: Part
           {questions.map((q, i) => (
             <li key={i} className="flex items-start justify-between gap-2 rounded-xl border border-gray-100 px-3 py-2 text-sm text-gray-700 dark:border-white/5 dark:text-gray-300">
               {q}
-              <button type="button" onClick={() => onSave({ related_questions: questions.filter((_, j) => j !== i) })} className="text-xs text-gray-400 hover:text-error-500" aria-label="Remove question">
-                <Icon name="x" className="size-4" />
-              </button>
+              {!lectureSeule && (
+                <button type="button" onClick={() => onSave({ related_questions: questions.filter((_, j) => j !== i) })} className="text-xs text-gray-400 hover:text-error-500" aria-label="Remove question">
+                  <Icon name="x" className="size-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {!lectureSeule && (
       <form
         className="mt-3 flex gap-2"
         onSubmit={async (e) => {
@@ -446,6 +462,7 @@ function RelatedQuestions({ twin, onSave }: { twin: Twin; onSave: (changes: Part
           Add
         </button>
       </form>
+      )}
     </div>
   );
 }
@@ -453,6 +470,7 @@ function RelatedQuestions({ twin, onSave }: { twin: Twin; onSave: (changes: Part
 // ---------- Suggestions ----------
 
 function SuggestionCard({ s, onAccept, onReject }: { s: Suggestion; onAccept: (edits?: { title?: string; description?: string; section?: Section }) => Promise<void>; onReject: () => Promise<void> }) {
+  const lectureSeule = useContext(LectureSeuleContext);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [description, setDescription] = useState(s.description);
@@ -492,6 +510,7 @@ function SuggestionCard({ s, onAccept, onReject }: { s: Suggestion; onAccept: (e
       )}
       <SourceRefLine s={s} />
       {/* Boutons compacts : le panneau est étroit, les trois actions tiennent sur une ligne. */}
+      {!lectureSeule && (
       <div className="mt-3 flex flex-nowrap gap-1.5">
         <button
           type="button"
@@ -516,6 +535,7 @@ function SuggestionCard({ s, onAccept, onReject }: { s: Suggestion; onAccept: (e
           Reject
         </button>
       </div>
+      )}
     </li>
   );
 }
@@ -653,6 +673,7 @@ export function ResearchTwinView() {
     );
   }
 
+  const lectureSeule = twin.role === "reader";
   const sectionsDuTab = TABS.find(([t]) => t === tab)?.[2] ?? [];
   const compteurs: [string, number][] = [
     ["Linked sources", twin.counts.sources],
@@ -663,6 +684,7 @@ export function ResearchTwinView() {
   ];
 
   return (
+    <LectureSeuleContext.Provider value={lectureSeule}>
     <div className="mx-auto max-w-[1300px] px-5 py-8 sm:px-8">
       {/* En-tête */}
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -687,15 +709,25 @@ export function ResearchTwinView() {
             <Icon name="chat" className="size-4" />
             Ask the assistant
           </Link>
-          <button type="button" onClick={() => setEditingOverview((v) => !v)} className={btnSecondary}>
-            Edit
-          </button>
-          <button type="button" disabled={generating} onClick={generate} className={`${btnPrimary} disabled:opacity-60`}>
-            <Icon name={generating ? "refresh" : "layers"} className={`size-4 ${generating ? "animate-spin" : ""}`} />
-            {generating ? "AI update running…" : "AI Update"}
-          </button>
+          {!lectureSeule && (
+            <>
+              <button type="button" onClick={() => setEditingOverview((v) => !v)} className={btnSecondary}>
+                Edit
+              </button>
+              <button type="button" disabled={generating} onClick={generate} className={`${btnPrimary} disabled:opacity-60`}>
+                <Icon name={generating ? "refresh" : "layers"} className={`size-4 ${generating ? "animate-spin" : ""}`} />
+                {generating ? "AI update running…" : "AI Update"}
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {lectureSeule && (
+        <div className={`${card} mt-4 p-4 text-sm text-gray-600 dark:text-gray-300`}>
+          Lecture seule : ce projet vous est partagé en lecture. Vous consultez le Research Twin sans pouvoir le modifier.
+        </div>
+      )}
 
       {generating && job && (
         <div className={`${card} mt-4 p-4 text-sm text-gray-600 dark:text-gray-300`}>
@@ -828,9 +860,11 @@ export function ResearchTwinView() {
           {suggestions.length === 0 ? (
             <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
               <p>{twin.counts.sources === 0 ? "Link sources to this project (Sources page) to get suggestions." : "No pending suggestion."}</p>
-              <button type="button" disabled={generating || twin.counts.sources === 0} onClick={generate} className={`${btnSecondary} mt-3 h-9 px-4 disabled:opacity-50`}>
-                Generate suggestions
-              </button>
+              {!lectureSeule && (
+                <button type="button" disabled={generating || twin.counts.sources === 0} onClick={generate} className={`${btnSecondary} mt-3 h-9 px-4 disabled:opacity-50`}>
+                  Generate suggestions
+                </button>
+              )}
             </div>
           ) : (
             <ul className="custom-scrollbar mt-4 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
@@ -862,6 +896,7 @@ export function ResearchTwinView() {
         </aside>
       </div>
     </div>
+    </LectureSeuleContext.Provider>
   );
 }
 
