@@ -11,6 +11,7 @@ import { getSupabase } from "@/lib/supabase/client";
 
 const NAV: [string, string, IconName][] = [
   ["/projects", "My projects", "folder"],
+  ["/team", "Team", "users"],
   ["/assistant", "Research assistant", "chat"],
   ["/sources", "Sources", "library"],
   ["/papers", "Library", "book"],
