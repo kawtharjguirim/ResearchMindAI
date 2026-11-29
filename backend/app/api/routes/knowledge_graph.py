@@ -1,9 +1,12 @@
 """
 Graphe de connaissances (Neo4j) : reconstruction depuis le corpus et lecture des effectifs.
 
+Chaque graphe a une portée (phase 3) : le graphe partagé d'un projet, avec `project=ID`, ou le graphe
+personnel de l'utilisateur sans ce paramètre. Lire demande le rôle lecteur, modifier l'éditeur.
+
     POST /knowledge-graph/build   -> lit data_latex/ et écrit le graphe dans Neo4j
     GET  /knowledge-graph         -> nombre de nœuds et de relations par type
-    GET  /knowledge-graph/view    -> graphe validé, toutes les sources prêtes et leurs liens de contenu
+    GET  /knowledge-graph/view    -> graphe validé, sources prêtes de la portée et leurs liens de contenu
     POST /knowledge-graph/links   -> recalcule les liens de contenu entre les sources (tâche)
     POST /knowledge-graph/reason  -> Reasoning Agent : question sur le graphe validé, réponse tracée
     GET  /knowledge-graph/critic          -> Critic Agent : problèmes à relire dans le graphe validé
@@ -21,7 +24,7 @@ from app.schemas.critic import CriticDecide, CriticDecisionRead, CriticReport
 from app.schemas.reasoning import ReasonRequest, ReasonResponse
 from app.services import critic
 from app.services import knowledge_graph as kg
-from app.services import liens_sources, reasoning
+from app.services import liens_sources, portee, reasoning
 
 router = APIRouter(prefix="/knowledge-graph", tags=["knowledge-graph"])
 
@@ -59,47 +62,49 @@ def stats(user: CurrentUser = Depends(get_current_user)):
 
 
 @router.get("/view")
-def view(limit: int = Query(default=300, ge=1, le=2000), db: Session = Depends(get_db),
-         user: CurrentUser = Depends(get_current_user)):
+def view(limit: int = Query(default=300, ge=1, le=2000), project: str | None = Query(default=None),
+         db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """
-    Graphe de l'utilisateur : entités approuvées et leurs relations (avec provenance), toutes ses
-    sources prêtes (même sans entité validée), et les liens de contenu entre ces sources.
+    Graphe d'une portée : entités approuvées et leurs relations (avec provenance), toutes ses sources
+    prêtes (même sans entité validée), et les liens de contenu entre ces sources.
     """
-    sources = liens_sources.sources_pretes(db, user.id)
+    cible = portee.pour(db, user, project, "reader")
+    sources = liens_sources.sources_pretes(db, cible)
     try:
         driver = kg.pilote()
         try:
-            vue = kg.vue_utilisateur(driver, user.id, limit)
-            similaires = kg.liens_sources(driver, user.id)
+            vue = kg.vue_utilisateur(driver, cible, limit)
+            similaires = kg.liens_sources(driver, cible)
         finally:
             driver.close()
     except Exception as e:  # noqa: BLE001
         raise _erreur_neo4j(e) from e
-    return liens_sources.completer_vue(vue, sources, similaires, not liens_sources.a_recalculer(db, user.id))
+    return liens_sources.completer_vue(vue, sources, similaires, not liens_sources.a_recalculer(db, cible))
 
 
 @router.post("/links", status_code=status.HTTP_202_ACCEPTED)
-def compute_links(background: BackgroundTasks, db: Session = Depends(get_db),
-                  user: CurrentUser = Depends(get_current_user)):
-    """Recalcule les liens de contenu entre les sources ; renvoie la tâche déjà en cours s'il y en a une."""
-    job = db.scalar(select(KnowledgeJob).where(KnowledgeJob.user_id == user.id, KnowledgeJob.kind == "links",
+def compute_links(background: BackgroundTasks, project: str | None = Query(default=None),
+                  db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Recalcule les liens de contenu entre les sources de la portée ; renvoie la tâche déjà en cours s'il y en a une."""
+    cible = portee.pour(db, user, project, "editor")
+    job = db.scalar(select(KnowledgeJob).where(KnowledgeJob.user_id == cible, KnowledgeJob.kind == "links",
                                                KnowledgeJob.status.in_(("queued", "running"))))
     if job is None:
-        job = KnowledgeJob(user_id=user.id, kind="links", target="")
+        job = KnowledgeJob(user_id=cible, kind="links", target="")
         db.add(job)
         db.commit()
         db.refresh(job)
-        background.add_task(liens_sources.executer, job.id, user.id)
+        background.add_task(liens_sources.executer, job.id, cible)
     return {"id": job.id, "kind": job.kind, "target": job.target, "status": job.status, "progress": job.progress,
             "total": job.total, "message": job.message, "created_at": job.created_at, "updated_at": job.updated_at}
 
 
-def _graphe_valide(user_id: str) -> dict:
-    """Graphe validé complet de l'utilisateur (lecture seule, filtrée sur son identifiant)."""
+def _graphe_valide(cible: str) -> dict:
+    """Graphe validé complet d'une portée (lecture seule, filtrée sur elle)."""
     try:
         driver = kg.pilote()
         try:
-            return kg.vue_utilisateur(driver, user_id, reasoning.LIMITE_RELATIONS)
+            return kg.vue_utilisateur(driver, cible, reasoning.LIMITE_RELATIONS)
         finally:
             driver.close()
     except Exception as e:  # noqa: BLE001
@@ -107,27 +112,33 @@ def _graphe_valide(user_id: str) -> dict:
 
 
 @router.post("/reason", response_model=ReasonResponse)
-def reason(body: ReasonRequest, user: CurrentUser = Depends(get_current_user)):
-    """Reasoning Agent : répond par un parcours du graphe validé ; chaque résultat porte ses phrases sources."""
-    return reasoning.raisonner(_graphe_valide(user.id), body.question, body.intent, body.entities, body.entity_type)
+def reason(body: ReasonRequest, project: str | None = Query(default=None), db: Session = Depends(get_db),
+           user: CurrentUser = Depends(get_current_user)):
+    """Reasoning Agent : répond par un parcours du graphe validé de la portée ; chaque résultat porte ses phrases sources."""
+    cible = portee.pour(db, user, project, "reader")
+    return reasoning.raisonner(_graphe_valide(cible), body.question, body.intent, body.entities, body.entity_type)
 
 
 @router.get("/critic", response_model=CriticReport)
-def critic_report(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+def critic_report(project: str | None = Query(default=None), db: Session = Depends(get_db),
+                  user: CurrentUser = Depends(get_current_user)):
     """Critic Agent : doublons, conflits de type, résultats divergents et preuves faibles encore à trancher."""
-    return critic.analyser(_graphe_valide(user.id), critic.decides(db, user.id))
+    cible = portee.pour(db, user, project, "reader")
+    return critic.analyser(_graphe_valide(cible), critic.decides(db, cible))
 
 
 @router.post("/critic/decide", response_model=CriticDecisionRead)
-def critic_decide(body: CriticDecide, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    """Applique la décision de l'utilisateur. Rien n'est modifié dans le graphe sans cette décision."""
+def critic_decide(body: CriticDecide, project: str | None = Query(default=None), db: Session = Depends(get_db),
+                  user: CurrentUser = Depends(get_current_user)):
+    """Applique la décision de l'utilisateur sur la portée. Rien n'est modifié dans le graphe sans cette décision."""
+    cible = portee.pour(db, user, project, "editor")
     try:
         driver = kg.pilote()
     except Exception as e:  # noqa: BLE001
         raise _erreur_neo4j(e) from e
     try:
-        vue = kg.vue_utilisateur(driver, user.id, reasoning.LIMITE_RELATIONS)
-        return critic.appliquer(db, driver, user.id, vue, body.key, body.action, body.keep)
+        vue = kg.vue_utilisateur(driver, cible, reasoning.LIMITE_RELATIONS)
+        return critic.appliquer(db, driver, cible, vue, body.key, body.action, body.keep)
     except LookupError as e:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
@@ -142,8 +153,10 @@ def critic_decide(body: CriticDecide, db: Session = Depends(get_db), user: Curre
 
 
 @router.get("/critic/history", response_model=list[CriticDecisionRead])
-def critic_history(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    lignes = db.scalars(select(CriticDecision).where(CriticDecision.user_id == user.id)
+def critic_history(project: str | None = Query(default=None), db: Session = Depends(get_db),
+                   user: CurrentUser = Depends(get_current_user)):
+    cible = portee.pour(db, user, project, "reader")
+    lignes = db.scalars(select(CriticDecision).where(CriticDecision.user_id == cible)
                         .order_by(CriticDecision.created_at.desc())).all()
     return [{"key": d.issue_key, "kind": d.kind, "decision": d.decision, "summary": d.summary,
              "created_at": d.created_at} for d in lignes]

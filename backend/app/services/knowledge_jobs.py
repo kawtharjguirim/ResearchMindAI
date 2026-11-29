@@ -14,6 +14,7 @@ from app.models.knowledge import KnowledgeJob
 from app.models.source import Chunk, Source
 from app.services import extraction
 from app.services.documents import decouper_pages, lire_pages
+from app.services.portee import de_source
 from app.services.video import llm
 
 logger = logging.getLogger(__name__)
@@ -48,13 +49,17 @@ def _mettre_a_jour(db, job: KnowledgeJob, **champs) -> None:
 
 
 def executer_source(job_id: str, user_id: str, source_id: str) -> None:
-    """Extrait les propositions d'un document importé. Ne lève jamais : l'erreur va dans le job."""
+    """
+    Extrait les propositions d'un document importé, sous la portée donnée (utilisateur ou projet).
+    Ne lève jamais : l'erreur va dans le job.
+    """
     with SessionLocal() as db:
         job = db.get(KnowledgeJob, job_id)
-        source = db.scalar(select(Source).where(Source.id == source_id, Source.user_id == user_id))
+        source = db.get(Source, source_id)
         if job is None:
             return
-        if source is None:
+        if source is None or de_source(source) != user_id:
+            # Une source qui n'est plus dans cette portée (déplacée, supprimée) n'est pas extraite.
             _mettre_a_jour(db, job, status="failed", message="Source not found.")
             return
         try:

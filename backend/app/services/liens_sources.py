@@ -29,6 +29,7 @@ from app.models.knowledge import KnowledgeJob
 from app.models.source import Chunk, Source, SourceStatus
 from app.services import knowledge_graph as kg
 from app.services.documents import est_bibliographie
+from app.services.portee import projet_de
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +61,15 @@ def signature(sources: list[Source]) -> str:
     return hashlib.sha1("|".join(sorted(s.id for s in sources)).encode()).hexdigest()
 
 
-def sources_pretes(db: Session, user_id: str) -> list[Source]:
-    return list(db.scalars(select(Source).where(Source.user_id == user_id, Source.status == SourceStatus.ready)
-                           .order_by(Source.created_at)).all())
+def sources_pretes(db: Session, portee: str) -> list[Source]:
+    """Sources prêtes d'une portée : toutes celles du projet, ou les sources personnelles (sans projet) de l'utilisateur."""
+    requete = select(Source).where(Source.status == SourceStatus.ready)
+    projet_id = projet_de(portee)
+    if projet_id is not None:
+        requete = requete.where(Source.project_id == projet_id)
+    else:
+        requete = requete.where(Source.user_id == portee, Source.project_id.is_(None))
+    return list(db.scalars(requete.order_by(Source.created_at)).all())
 
 
 def passages(db: Session, source: Source) -> tuple[np.ndarray, list[str], list[str]]:

@@ -26,7 +26,7 @@ const DECISION: Record<CriticDecision["decision"], [string, Tone]> = { merged: [
 
 type Decide = (issue: CriticIssue, action: CriticAction, keep?: string) => Promise<void>;
 
-function IssueCard({ issue, onDecide, onShow }: { issue: CriticIssue; onDecide: Decide; onShow: (ids: string[]) => void }) {
+function IssueCard({ issue, onDecide, onShow, lectureSeule }: { issue: CriticIssue; onDecide: Decide; onShow: (ids: string[]) => void; lectureSeule: boolean }) {
   const [keep, setKeep] = useState(issue.suggested_keep ?? issue.nodes[0]?.id ?? "");
   const [busy, setBusy] = useState<CriticAction | null>(null);
   const [open, setOpen] = useState(false);
@@ -83,7 +83,7 @@ function IssueCard({ issue, onDecide, onShow }: { issue: CriticIssue; onDecide: 
         </button>
       )}
 
-      {merge && (
+      {merge && !lectureSeule && (
         <fieldset className="mt-4">
           <legend className="text-xs font-medium text-gray-700 dark:text-gray-300">If you merge, keep:</legend>
           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
@@ -97,6 +97,7 @@ function IssueCard({ issue, onDecide, onShow }: { issue: CriticIssue; onDecide: 
         </fieldset>
       )}
 
+      {!lectureSeule && (
       <div className="mt-3 flex flex-wrap gap-1.5">
         {merge && (
           <button type="button" disabled={!!busy} onClick={() => run("merge")} className={`${btnSmPrimary} disabled:opacity-50`}>
@@ -114,6 +115,7 @@ function IssueCard({ issue, onDecide, onShow }: { issue: CriticIssue; onDecide: 
           {DISMISS[issue.kind]}
         </button>
       </div>
+      )}
     </li>
   );
 }
@@ -125,6 +127,7 @@ export function CriticPanel({
   onDecide,
   onShow,
   onRefresh,
+  lectureSeule,
 }: {
   report: CriticReport | null;
   error: string;
@@ -132,6 +135,7 @@ export function CriticPanel({
   onDecide: Decide;
   onShow: (ids: string[]) => void;
   onRefresh: () => Promise<void>;
+  lectureSeule: boolean;
 }) {
   const [kind, setKind] = useState<IssueKind | "all">("all");
   const [refreshing, setRefreshing] = useState(false);
@@ -194,7 +198,7 @@ export function CriticPanel({
       ) : (
         <ul className="space-y-3">
           {visibles.map((issue) => (
-            <IssueCard key={issue.key} issue={issue} onDecide={onDecide} onShow={onShow} />
+            <IssueCard key={issue.key} issue={issue} onDecide={onDecide} onShow={onShow} lectureSeule={lectureSeule} />
           ))}
         </ul>
       )}

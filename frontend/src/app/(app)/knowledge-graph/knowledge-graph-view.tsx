@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Badge, btnPrimary, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
@@ -18,6 +19,7 @@ import {
   type Proposal,
   type Verification,
 } from "@/lib/knowledge";
+import { api, type Project } from "@/lib/api";
 import { videoApi, type Source } from "@/lib/video";
 import { GraphExplorer, SourceLink, TYPE_TONE } from "./graph-explorer";
 import { CriticPanel, KIND } from "./critic-panel";
@@ -98,6 +100,8 @@ function AgentsPanel({
   onAsk,
   critic,
   onReview,
+  projet,
+  lectureSeule,
 }: {
   job: Job | null;
   pending: Proposal[];
@@ -106,6 +110,8 @@ function AgentsPanel({
   onAsk: () => void;
   critic: CriticReport | null;
   onReview: () => void;
+  projet: string;
+  lectureSeule: boolean;
 }) {
   const toast = useToast();
   const [sources, setSources] = useState<Source[]>([]);
@@ -113,12 +119,14 @@ function AgentsPanel({
   const [corpusLimit, setCorpusLimit] = useState(1);
   const [busy, setBusy] = useState(false);
 
+  // Sources de ce graphe : celles du projet, ou les sources personnelles (sans projet).
   useEffect(() => {
+    setSourceId("");
     videoApi
       .listSources()
-      .then((list) => setSources(list.filter((s) => s.status === "ready" && UUID.test(s.id))))
+      .then((list) => setSources(list.filter((s) => s.status === "ready" && UUID.test(s.id) && (s.project_id ?? "") === projet)))
       .catch(() => setSources([]));
-  }, []);
+  }, [projet]);
 
   const running = job?.status === "queued" || job?.status === "running";
   const [docState, docTone]: [string, Tone] = !job ? ["Idle", "gray"] : running ? ["Processing", "blue"] : job.status === "done" ? ["Completed", "green"] : ["Failed", "red"];
@@ -145,10 +153,11 @@ function AgentsPanel({
         Entities are extracted from your documents with their exact sentence. Nothing enters the graph until you approve it.
       </p>
 
+      {!lectureSeule && (
       <div className={`${card} mt-4 grid gap-4 p-5 lg:grid-cols-2`}>
         <div>
           <label htmlFor="kg-source" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-            Extract from one of your sources
+            {projet ? "Extract from a source of this project" : "Extract from one of your sources"}
           </label>
           <div className="flex gap-2">
             <select id="kg-source" className={inputPill} value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
@@ -164,6 +173,7 @@ function AgentsPanel({
             </button>
           </div>
         </div>
+        {!projet && (
         <div>
           <label htmlFor="kg-corpus" className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
             Extract from corpus articles (several minutes each)
@@ -175,7 +185,9 @@ function AgentsPanel({
             </button>
           </div>
         </div>
+        )}
       </div>
+      )}
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <AgentCard title="Document Agent" icon="pdf" state={docState} tone={docTone}>
@@ -301,10 +313,12 @@ function ReviewList({
   pending,
   onDecide,
   onApproveVerified,
+  lectureSeule,
 }: {
   pending: Proposal[] | null;
   onDecide: (p: Proposal, d: "approve" | "reject") => Promise<void>;
   onApproveVerified: () => Promise<void>;
+  lectureSeule: boolean;
 }) {
   const [type, setType] = useState<EntityType | "all">("all");
   const [verif, setVerif] = useState<Verification | "all">("all");
@@ -325,7 +339,7 @@ function ReviewList({
             {v === "all" ? "Any status" : VERIFICATION[v][0]}
           </button>
         ))}
-        {pending.some((p) => p.verification_status === "VERIFIED") && (
+        {!lectureSeule && pending.some((p) => p.verification_status === "VERIFIED") && (
           <button
             type="button"
             disabled={approving}
@@ -351,7 +365,7 @@ function ReviewList({
       ) : (
         <ul className="mt-4 space-y-3">
           {visibles.map((p) => (
-            <ProposalCard key={p.id} p={p} onDecide={onDecide} />
+            <ProposalCard key={p.id} p={p} onDecide={lectureSeule ? undefined : onDecide} />
           ))}
         </ul>
       )}
@@ -367,12 +381,14 @@ function GraphPanel({
   spotlight,
   linkJob,
   onRelink,
+  lectureSeule,
 }: {
   view: GraphView | null;
   error: string;
   spotlight: string[] | null;
   linkJob: Job | null;
   onRelink: () => void;
+  lectureSeule: boolean;
 }) {
   if (error) return <p className="mt-6 text-sm text-error-500">{error}</p>;
   if (view === null) return <div className="mt-4 h-64 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/10" />;
@@ -391,10 +407,12 @@ function GraphPanel({
             `All your sources are shown. Dashed lines link sources with similar content (${view.similar?.length ?? 0}); shared validated entities link documents too.`
           )}
         </p>
-        <button type="button" disabled={linking} onClick={onRelink} className={`${btnSmSecondary} disabled:opacity-50`}>
-          <Icon name="refresh" className="size-3.5" />
-          Update content links
-        </button>
+        {!lectureSeule && (
+          <button type="button" disabled={linking} onClick={onRelink} className={`${btnSmSecondary} disabled:opacity-50`}>
+            <Icon name="refresh" className="size-3.5" />
+            Update content links
+          </button>
+        )}
       </div>
       <GraphExplorer view={view} spotlight={spotlight} />
     </>
@@ -407,6 +425,11 @@ type Tab = "review" | "graph" | "reasoning" | "critic" | "history";
 
 export function KnowledgeGraphView() {
   const toast = useToast();
+  const router = useRouter();
+  // Graphe affiché : ?project=ID pour le graphe partagé d'un projet, sans paramètre pour le graphe personnel.
+  const projet = useSearchParams().get("project") ?? "";
+  const [projets, setProjets] = useState<Project[]>([]);
+  const lectureSeule = projet !== "" && projets.find((p) => p.id === projet)?.role === "reader";
   const [tab, setTab] = useState<Tab>("review");
   const [stats, setStats] = useState<GraphStats | null>(null);
   const [statsError, setStatsError] = useState("");
@@ -442,27 +465,27 @@ export function KnowledgeGraphView() {
       setStatsError((err as Error).message);
     }
     try {
-      setView(await knowledgeApi.view(1000));
+      setView(await knowledgeApi.view(1000, projet || undefined));
       setViewError("");
     } catch (err) {
       setViewError((err as Error).message);
     }
-  }, []);
+  }, [projet]);
 
   const loadCritic = useCallback(async () => {
     try {
-      const [r, h] = await Promise.all([knowledgeApi.critic(), knowledgeApi.criticHistory()]);
+      const [r, h] = await Promise.all([knowledgeApi.critic(projet || undefined), knowledgeApi.criticHistory(projet || undefined)]);
       setCritic(r);
       setCriticHistory(h);
       setCriticError("");
     } catch (err) {
       setCriticError((err as Error).message);
     }
-  }, []);
+  }, [projet]);
 
   const loadProposals = useCallback(async () => {
     try {
-      const [p, h] = await Promise.all([knowledgeApi.proposals("pending"), knowledgeApi.history()]);
+      const [p, h] = await Promise.all([knowledgeApi.proposals("pending", projet || undefined), knowledgeApi.history(projet || undefined)]);
       setPending(p);
       setHistory(h);
     } catch (err) {
@@ -470,7 +493,23 @@ export function KnowledgeGraphView() {
       setPending([]);
       setHistory([]);
     }
-  }, [toast]);
+  }, [toast, projet]);
+
+  // Liste des projets (pour choisir le graphe). Changer de graphe repart de zéro, liens compris.
+  useEffect(() => {
+    api.listProjects().then(setProjets).catch(() => setProjets([]));
+  }, []);
+
+  useEffect(() => {
+    autoLinked.current = false;
+    setView(null);
+    setPending(null);
+    setHistory(null);
+    setCritic(null);
+    setLinkJob(null);
+    setJob(null);
+    setSpotlight(null);
+  }, [projet]);
 
   useEffect(() => {
     loadGraph();
@@ -512,18 +551,18 @@ export function KnowledgeGraphView() {
   // Liens de contenu entre sources : recalculés en tâche de fond, automatiquement quand les sources ont changé.
   const startLinks = useCallback(async () => {
     try {
-      setLinkJob(await knowledgeApi.computeLinks());
+      setLinkJob(await knowledgeApi.computeLinks(projet || undefined));
     } catch (err) {
       toast((err as Error).message, false);
     }
-  }, [toast]);
+  }, [toast, projet]);
 
   useEffect(() => {
-    if (view?.links_stale && !autoLinked.current) {
+    if (view?.links_stale && !autoLinked.current && !lectureSeule) {
       autoLinked.current = true; // une seule fois par visite : pas de boucle si le calcul échoue
       startLinks();
     }
-  }, [view, startLinks]);
+  }, [view, startLinks, lectureSeule]);
 
   const linking = linkJob?.status === "queued" || linkJob?.status === "running";
   useEffect(() => {
@@ -550,7 +589,7 @@ export function KnowledgeGraphView() {
     const n = pending?.filter((p) => p.verification_status === "VERIFIED").length ?? 0;
     if (!n || !window.confirm(`Approve the ${n} verified proposals?\n\nTheir exact sentence was found in the passage. The proposals to review stay pending.`)) return;
     try {
-      const r = await knowledgeApi.approveVerified();
+      const r = await knowledgeApi.approveVerified(projet || undefined);
       toast(`${r.approved} proposals added to the graph`);
     } catch (err) {
       toast((err as Error).message, false);
@@ -561,7 +600,7 @@ export function KnowledgeGraphView() {
   // Décision sur un problème du Critic Agent ; le graphe est relu s'il a changé.
   async function decideIssue(issue: CriticIssue, action: CriticAction, keep?: string) {
     try {
-      const d = await knowledgeApi.decide({ key: issue.key, action, keep });
+      const d = await knowledgeApi.decide({ key: issue.key, action, keep }, projet || undefined);
       toast(d.summary);
       await Promise.all([loadCritic(), action === "dismiss" ? null : loadGraph()]);
     } catch (err) {
@@ -582,8 +621,30 @@ export function KnowledgeGraphView() {
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-white/90">Knowledge Graph</h1>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Articles, references and authors from the corpus, plus the methods, datasets, results and concepts you approved.</p>
 
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <select
+          aria-label="Graph"
+          className={`${inputPill} h-11 w-72`}
+          value={projet}
+          onChange={(e) => router.push(e.target.value ? `/knowledge-graph?project=${e.target.value}` : "/knowledge-graph")}
+        >
+          <option value="">My personal graph</option>
+          {projets.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+        {lectureSeule && <Badge tone="gray">Read only</Badge>}
+      </div>
+      {lectureSeule && (
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+          You read this project&apos;s graph. Validating proposals, merging entities and computing links are reserved to editors.
+        </p>
+      )}
+
       <StatsRow stats={stats} error={statsError} />
-      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} view={view} onAsk={() => openTab("reasoning")} critic={critic} onReview={() => openTab("critic")} />
+      <AgentsPanel job={job} pending={pending ?? []} onStart={setJob} view={view} onAsk={() => openTab("reasoning")} critic={critic} onReview={() => openTab("critic")} projet={projet} lectureSeule={lectureSeule} />
 
       <section ref={tabsRef} className="mt-8 scroll-mt-4">
         <div className="flex gap-2 border-b border-gray-100 dark:border-white/5">
@@ -600,14 +661,14 @@ export function KnowledgeGraphView() {
             </button>
           ))}
         </div>
-        {tab === "review" && <ReviewList pending={pending} onDecide={decide} onApproveVerified={approveVerified} />}
-        {tab === "graph" && <GraphPanel view={view} error={viewError} spotlight={spotlight} linkJob={linkJob} onRelink={startLinks} />}
+        {tab === "review" && <ReviewList pending={pending} onDecide={decide} onApproveVerified={approveVerified} lectureSeule={lectureSeule} />}
+        {tab === "graph" && <GraphPanel view={view} error={viewError} spotlight={spotlight} linkJob={linkJob} onRelink={startLinks} lectureSeule={lectureSeule} />}
         {/* Gardé monté (caché) : les réponses restent visibles en revenant de l'onglet Graph. */}
         <div hidden={tab !== "reasoning"}>
-          <ReasoningPanel view={view} onShowInGraph={showInGraph} />
+          <ReasoningPanel view={view} onShowInGraph={showInGraph} reason={(b) => knowledgeApi.reason(b, projet || undefined)} />
         </div>
         {tab === "critic" && (
-          <CriticPanel report={critic} error={criticError} history={criticHistory} onDecide={decideIssue} onShow={showInGraph} onRefresh={loadCritic} />
+          <CriticPanel report={critic} error={criticError} history={criticHistory} onDecide={decideIssue} onShow={showInGraph} onRefresh={loadCritic} lectureSeule={lectureSeule} />
         )}
         {tab === "history" &&
           (history === null ? (
