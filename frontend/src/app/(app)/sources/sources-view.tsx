@@ -277,7 +277,7 @@ function UrlCard({ projects, onImported }: { projects: Project[]; onImported: (s
   );
 }
 
-function SourceTableRow({ s, onDelete }: { s: Source; onDelete: () => void }) {
+function SourceTableRow({ s, peutSupprimer, onDelete }: { s: Source; peutSupprimer: boolean; onDelete: () => void }) {
   const [text, tone] = STATUS[s.status];
   const working = s.status === "pending" || s.status === "transcribing" || s.status === "indexing";
   // Imported sources (video, web page, PDF, image): openable once ready, and deletable.
@@ -311,7 +311,7 @@ function SourceTableRow({ s, onDelete }: { s: Source; onDelete: () => void }) {
         </Badge>
       </td>
       <td className="py-3 text-right">
-        {stockee && (
+        {stockee && peutSupprimer && (
           <button type="button" onClick={onDelete} className="rounded-full p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-error-500 dark:hover:bg-white/10" aria-label={`Delete ${s.title}`}>
             <Icon name="x" className="size-4" />
           </button>
@@ -374,8 +374,8 @@ export function SourcesView() {
 
       <div className="mt-8 space-y-6">
         <div className="grid items-stretch gap-6 lg:grid-cols-2">
-          <UploadCard projects={projects} onUploaded={(s) => setSources((list) => [s, ...(list ?? [])])} />
-          <UrlCard projects={projects} onImported={(s) => setSources((list) => [s, ...(list ?? [])])} />
+          <UploadCard projects={projects.filter((p) => p.role !== "reader")} onUploaded={(s) => setSources((list) => [s, ...(list ?? [])])} />
+          <UrlCard projects={projects.filter((p) => p.role !== "reader")} onImported={(s) => setSources((list) => [s, ...(list ?? [])])} />
         </div>
 
         <div className={`${card} p-6`}>
@@ -439,7 +439,7 @@ export function SourcesView() {
                 </thead>
                 <tbody>
                   {affichees.map((s) => (
-                    <SourceTableRow key={s.id} s={s} onDelete={() => remove(s)} />
+                    <SourceTableRow key={s.id} s={s} peutSupprimer={!projects.some((p) => p.id === s.project_id && p.role === "reader")} onDelete={() => remove(s)} />
                   ))}
                 </tbody>
               </table>

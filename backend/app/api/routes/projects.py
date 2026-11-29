@@ -1,5 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
@@ -34,14 +33,6 @@ def to_read(p: Project, role: str = "owner") -> ProjectRead:
         created_at=p.created_at,
         updated_at=p.updated_at,
     )
-
-
-def _get_owned(db: Session, project_id: str, user: CurrentUser) -> Project:
-    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user.id))
-    if project is None:
-        # 404 (not 403) so a user cannot probe for other users' project ids.
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    return project
 
 
 @router.get("", response_model=list[ProjectRead])

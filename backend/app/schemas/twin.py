@@ -133,6 +133,7 @@ class TwinCounts(BaseModel):
 
 class TwinRead(BaseModel):
     project_id: str
+    role: str = "owner"   # rôle de l'utilisateur sur le projet : owner, editor ou reader
     title: str
     problem: str
     research_question: str

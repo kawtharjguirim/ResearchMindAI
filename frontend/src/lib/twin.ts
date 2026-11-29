@@ -22,6 +22,7 @@ export type TwinItem = {
 
 export type Twin = {
   project_id: string;
+  role: string; // owner, editor ou reader : un lecteur consulte le Research Twin sans le modifier
   title: string;
   problem: string;
   research_question: string;

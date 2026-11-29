@@ -17,17 +17,16 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.core.media_token import sign_play_token, verify_play_token
 from app.db.session import get_db
-from app.models.project import Project
 from app.models.source import Chunk, Source, SourceStatus, SourceType
 from app.schemas.source import PlayLink, SourceRead, TranscriptChunk, UrlSourceCreate
-from app.services import papers
+from app.services import collaboration, papers
 from app.services.video import pipeline
 from app.services.video.config import EXT_VIDEO, TAILLE_MAX_VIDEO, VIDEOS_DIR
 from app.services.video.youtube import extraire_id
@@ -50,11 +49,12 @@ def _count(db: Session, source_id: str) -> int:
     return db.scalar(select(func.count()).select_from(Chunk).where(Chunk.source_id == source_id)) or 0
 
 
-def get_owned_source(db: Session, source_id: str, user: CurrentUser) -> Source:
-    source = db.scalar(select(Source).where(Source.id == source_id, Source.user_id == user.id))
+def get_accessible_source(db: Session, source_id: str, user: CurrentUser, minimum: str = "reader") -> Source:
+    """Source, si l'utilisateur y a accès selon le projet auquel elle appartient. 404 sinon (pour ne pas révéler les identifiants)."""
+    source = db.get(Source, source_id)
     if source is None:
-        # 404 (not 403) so a user cannot probe for other users' source ids.
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found")
+    collaboration.acces_source(db, source, user, minimum)
     return source
 
 
@@ -85,10 +85,8 @@ async def upload_video(
     if ext not in EXT_VIDEO:
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                             detail=f"Unsupported video format. Allowed: {', '.join(EXT_VIDEO)}")
-    if project_id and db.scalar(
-        select(Project.id).where(Project.id == project_id, Project.user_id == user.id)
-    ) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    if project_id:
+        collaboration.acces(db, project_id, user, "editor")
 
     source_id = str(uuid.uuid4())
     stored = f"{source_id}{ext}"
@@ -127,10 +125,8 @@ def import_url(
     user: CurrentUser = Depends(get_current_user),
 ):
     """Importe un lien YouTube : ses sous-titres sont lus, puis indexés en tâche de fond."""
-    if body.project_id and db.scalar(
-        select(Project.id).where(Project.id == body.project_id, Project.user_id == user.id)
-    ) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    if body.project_id:
+        collaboration.acces(db, body.project_id, user, "editor")
 
     video_id = extraire_id(body.url)
     if video_id is not None:
@@ -177,10 +173,8 @@ async def upload_pdf(
     type_source = (SourceType.figure if est_une_image
                    else SourceType.personal if est_personnel else SourceType.pdf)
     taille_max = TAILLE_MAX_IMAGE if est_une_image else TAILLE_MAX_PDF
-    if project_id and db.scalar(
-        select(Project.id).where(Project.id == project_id, Project.user_id == user.id)
-    ) is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    if project_id:
+        collaboration.acces(db, project_id, user, "editor")
 
     source_id = str(uuid.uuid4())
     stored = f"{source_id}{ext}"
@@ -231,10 +225,14 @@ def list_sources(
 ):
     counts = (select(Chunk.source_id, func.count().label("n")).group_by(Chunk.source_id).subquery())
     query = (select(Source, func.coalesce(counts.c.n, 0))
-             .outerjoin(counts, counts.c.source_id == Source.id)
-             .where(Source.user_id == user.id))
+             .outerjoin(counts, counts.c.source_id == Source.id))
     if project_id:
+        collaboration.acces(db, project_id, user, "reader")
         query = query.where(Source.project_id == project_id)
+    else:
+        # Mes sources, et celles des projets où je suis propriétaire ou membre.
+        ids = [p.id for p, _ in collaboration.projets_accessibles(db, user)]
+        query = query.where(or_(Source.user_id == user.id, Source.project_id.in_(ids)))
     rows = db.execute(query.order_by(Source.created_at.desc())).all()
     videos = [to_read(s, n) for s, n in rows]
     # Sources papier : corpus arXiv réel si rag/ est disponible (app.services.papers), sinon
@@ -245,13 +243,13 @@ def list_sources(
 
 @router.get("/{source_id}", response_model=SourceRead)
 def get_source(source_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    source = get_owned_source(db, source_id, user)
+    source = get_accessible_source(db, source_id, user)
     return to_read(source, _count(db, source.id))
 
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_source(source_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    source = get_owned_source(db, source_id, user)
+    source = get_accessible_source(db, source_id, user, "editor")
     path = pipeline.chemin_video(source) if source.filename else None
     db.delete(source)
     db.commit()
@@ -264,7 +262,7 @@ def delete_source(source_id: str, db: Session = Depends(get_db), user: CurrentUs
 @router.get("/{source_id}/transcript", response_model=list[TranscriptChunk])
 def get_transcript(source_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     """Transcription découpée en passages, pour l'afficher en synchronisation avec le lecteur."""
-    source = get_owned_source(db, source_id, user)
+    source = get_accessible_source(db, source_id, user)
     chunks = db.scalars(select(Chunk).where(Chunk.source_id == source.id).order_by(Chunk.position)).all()
     return [TranscriptChunk(chunk_id=c.id, start=c.start, end=c.end, timestamp=c.timestamp, text=c.text)
             for c in chunks]
@@ -278,7 +276,7 @@ def play_link(
     user: CurrentUser = Depends(get_current_user),
 ):
     """Lien de lecture signé, valable 10 minutes : GET /sources/{id}/file?token=..."""
-    source = get_owned_source(db, source_id, user)
+    source = get_accessible_source(db, source_id, user)
     if source.status != SourceStatus.ready or not source.filename:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Video is not ready")
     token, expires_at = sign_play_token(source.id, user.id, settings)
