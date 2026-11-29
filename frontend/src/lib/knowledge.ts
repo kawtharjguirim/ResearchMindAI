@@ -92,22 +92,25 @@ export function documentHref(documentKey: string): { href: string; external: boo
   return null;
 }
 
+// Portée du graphe : sans projet, le graphe personnel ; avec un projet, son graphe partagé (?project=).
+const avecProjet = (chemin: string, projet?: string) => (projet ? `${chemin}${chemin.includes("?") ? "&" : "?"}project=${projet}` : chemin);
+
 export const knowledgeApi = {
   stats: () => request<GraphStats>("/knowledge-graph"),
-  view: (limit = 300) => request<GraphView>(`/knowledge-graph/view?limit=${limit}`),
+  view: (limit = 300, projet?: string) => request<GraphView>(avecProjet(`/knowledge-graph/view?limit=${limit}`, projet)),
   extractSource: (sourceId: string) => request<Job>(`/knowledge/extract/source/${sourceId}`, { method: "POST" }),
   extractCorpus: (limit: number) => request<Job>(`/knowledge/extract/corpus?limit=${limit}`, { method: "POST" }),
   job: (id: string) => request<Job>(`/knowledge/jobs/${id}`),
-  proposals: (status: ProposalStatus = "pending") => request<Proposal[]>(`/knowledge/proposals?status=${status}`),
+  proposals: (status: ProposalStatus = "pending", projet?: string) => request<Proposal[]>(avecProjet(`/knowledge/proposals?status=${status}`, projet)),
   approve: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/approve`, { method: "POST" }),
   reject: (id: string) => request<Proposal>(`/knowledge/proposals/${id}/reject`, { method: "POST" }),
-  history: () => request<Proposal[]>("/knowledge/history"),
-  approveVerified: () => request<{ approved: number }>("/knowledge/proposals/approve-verified", { method: "POST" }),
-  computeLinks: () => request<Job>("/knowledge-graph/links", { method: "POST" }),
-  reason: (body: ReasonRequest) => request<ReasonResponse>("/knowledge-graph/reason", { method: "POST", body: JSON.stringify(body) }),
-  critic: () => request<CriticReport>("/knowledge-graph/critic"),
-  decide: (body: CriticDecide) => request<CriticDecision>("/knowledge-graph/critic/decide", { method: "POST", body: JSON.stringify(body) }),
-  criticHistory: () => request<CriticDecision[]>("/knowledge-graph/critic/history"),
+  history: (projet?: string) => request<Proposal[]>(avecProjet("/knowledge/history", projet)),
+  approveVerified: (projet?: string) => request<{ approved: number }>(avecProjet("/knowledge/proposals/approve-verified", projet), { method: "POST" }),
+  computeLinks: (projet?: string) => request<Job>(avecProjet("/knowledge-graph/links", projet), { method: "POST" }),
+  reason: (body: ReasonRequest, projet?: string) => request<ReasonResponse>(avecProjet("/knowledge-graph/reason", projet), { method: "POST", body: JSON.stringify(body) }),
+  critic: (projet?: string) => request<CriticReport>(avecProjet("/knowledge-graph/critic", projet)),
+  decide: (body: CriticDecide, projet?: string) => request<CriticDecision>(avecProjet("/knowledge-graph/critic/decide", projet), { method: "POST", body: JSON.stringify(body) }),
+  criticHistory: (projet?: string) => request<CriticDecision[]>(avecProjet("/knowledge-graph/critic/history", projet)),
 };
 
 // ---------- Critic Agent ----------

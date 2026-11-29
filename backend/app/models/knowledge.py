@@ -35,6 +35,7 @@ class KnowledgeProposal(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    # Portée du graphe : identifiant utilisateur (graphe personnel), ou « projet:<id> » (graphe partagé du projet).
     user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     document_key: Mapped[str] = mapped_column(String(120), index=True, nullable=False)  # corpus:<id> ou source:<uuid>
     document_title: Mapped[str] = mapped_column(String(300), default="", nullable=False)
