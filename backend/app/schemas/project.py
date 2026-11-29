@@ -52,6 +52,7 @@ class ProjectRead(ProjectBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
+    role: str = "owner"   # rôle de l'utilisateur sur ce projet : owner, editor ou reader
     status: ProjectStatus
     progress: int
     sources: SourceCounts = Field(default_factory=SourceCounts)
