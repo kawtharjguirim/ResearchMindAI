@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Badge, btnPrimary, btnSecondary, card, Progress, SourceIcon, type SourceType, type Tone } from "@/components/ui";
+import { Badge, btnPrimary, btnSecondary, btnSmSecondary, card, Progress, SourceIcon, type SourceType, type Tone } from "@/components/ui";
 import { api, type DashboardStats, type Project, type ProjectInput, type ProjectStatus } from "@/lib/api";
+import { collaborationApi, ROLE_LABEL, type Invitation, type ShareRole } from "@/lib/collaboration";
 import { NewProjectModal } from "./new-project-modal";
+import { ShareModal } from "./share-modal";
 
 const STATUS: Record<ProjectStatus, [string, Tone]> = {
   in_progress: ["In progress", "violet"],
@@ -23,13 +25,16 @@ function updatedLabel(iso: string) {
   return `Updated on ${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
-function ProjectCard({ p }: { p: Project }) {
+function ProjectCard({ p, onShare }: { p: Project; onShare: (p: Project) => void }) {
   const [label, tone] = STATUS[p.status];
   const sources = (Object.entries(p.sources) as [SourceType, number][]).filter(([, n]) => n > 0);
+  // Un projet partagé avec soi a un rôle différent de « owner » ; seul le propriétaire peut le partager.
+  const partage = p.role !== undefined && p.role !== "owner";
   return (
     <div className={`${card} flex flex-col p-6 transition hover:border-primary-200 dark:hover:border-primary-500/40`}>
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Badge tone={tone}>{label}</Badge>
+        {partage && <Badge tone="blue">Shared · {ROLE_LABEL[p.role as ShareRole]}</Badge>}
       </div>
       <h3 className="mt-4 text-base font-semibold leading-snug text-gray-800 dark:text-white/90">
         <Link href={`/research-twin?project=${p.id}`} className="hover:text-primary-600 dark:hover:text-primary-300">
@@ -60,6 +65,11 @@ function ProjectCard({ p }: { p: Project }) {
           <span>{p.progress}%</span>
         </div>
         <Progress value={p.progress} />
+        {!partage && (
+          <button type="button" onClick={() => onShare(p)} className={`${btnSmSecondary} mt-4`}>
+            Share
+          </button>
+        )}
       </div>
     </div>
   );
@@ -80,8 +90,10 @@ export function ProjectsView() {
   const toast = useToast();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [error, setError] = useState("");
   const [modal, setModal] = useState(false);
+  const [sharing, setSharing] = useState<Project | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -96,6 +108,7 @@ export function ProjectsView() {
 
   useEffect(() => {
     load();
+    collaborationApi.invitations().then(setInvitations).catch(() => setInvitations([]));
   }, [load]);
 
   async function create(body: ProjectInput) {
@@ -126,6 +139,17 @@ export function ProjectsView() {
             New project
           </button>
         </div>
+
+        {invitations.length > 0 && (
+          <div className={`${card} mt-6 flex flex-wrap items-center justify-between gap-3 p-4`}>
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              You have {invitations.length} project invitation{invitations.length > 1 ? "s" : ""} waiting.
+            </p>
+            <Link href="/invitations" className={btnSecondary}>
+              Review invitations
+            </Link>
+          </div>
+        )}
 
         <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
           {statCards.map(([label, value], i) => (
@@ -158,7 +182,7 @@ export function ProjectsView() {
                 <SkeletonCard />
               </>
             ) : (
-              projects.map((p) => <ProjectCard key={p.id} p={p} />)
+              projects.map((p) => <ProjectCard key={p.id} p={p} onShare={setSharing} />)
             )}
             <button
               type="button"
@@ -174,6 +198,7 @@ export function ProjectsView() {
         )}
       </div>
       {modal && <NewProjectModal onClose={() => setModal(false)} onCreate={create} />}
+      {sharing && <ShareModal project={sharing} onClose={() => setSharing(null)} />}
     </>
   );
 }

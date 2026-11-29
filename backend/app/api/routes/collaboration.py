@@ -9,7 +9,7 @@ Partage d'un projet : membres, invitations et rôles (phase 1).
     POST   /me/invitations/{id}/accept             accepte une invitation
     POST   /me/invitations/{id}/decline            refuse une invitation
 """
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,9 @@ from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.collaboration import ProjectMember
 from app.models.project import Project
-from app.schemas.collaboration import InvitationRead, MemberInvite, MemberRead, MemberUpdate
+from app.schemas.collaboration import InvitationRead, MemberInvite, MemberInvited, MemberRead, MemberUpdate
 from app.services import collaboration as service
+from app.services import courriel
 
 router = APIRouter(tags=["collaboration"])
 
@@ -48,8 +49,8 @@ def list_members(project_id: str, db: Session = Depends(get_db), user: CurrentUs
     return [_lire_membre(m) for m in lignes]
 
 
-@router.post("/projects/{project_id}/members", response_model=MemberRead, status_code=status.HTTP_201_CREATED)
-def invite(project_id: str, body: MemberInvite, db: Session = Depends(get_db),
+@router.post("/projects/{project_id}/members", response_model=MemberInvited, status_code=status.HTTP_201_CREATED)
+def invite(project_id: str, body: MemberInvite, background: BackgroundTasks, db: Session = Depends(get_db),
            user: CurrentUser = Depends(get_current_user)):
     projet, _ = service.acces(db, project_id, user, "owner")
     if user.email and body.email == user.email.lower():
@@ -63,7 +64,9 @@ def invite(project_id: str, body: MemberInvite, db: Session = Depends(get_db),
     db.add(membre)
     db.commit()
     db.refresh(membre)
-    return _lire_membre(membre)
+    # Email envoyé après la réponse : un SMTP lent ou en panne ne bloque pas l'invitation.
+    background.add_task(courriel.envoyer_invitation, membre.email, projet.title, membre.role)
+    return _lire_membre(membre) | {"courriel_configure": courriel.configure()}
 
 
 @router.patch("/projects/{project_id}/members/{membre_id}", response_model=MemberRead)

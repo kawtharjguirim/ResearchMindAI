@@ -33,6 +33,17 @@ class Settings(BaseSettings):
     neo4j_user: str = "neo4j"
     neo4j_password: str = "researchmind-neo4j"
 
+    # Invitations par email (SMTP). Sans SMTP_HOST, l'invitation est créée sans email.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""           # adresse expéditrice (avec Gmail : celle du compte)
+    smtp_starttls: bool = True    # port 587 : STARTTLS (par défaut)
+    smtp_ssl: bool = False        # port 465 : SSL direct (mettre alors SMTP_STARTTLS=false et SMTP_SSL=true)
+    # Adresse publique de l'application, pour le lien de l'email.
+    app_public_url: str = "http://localhost:3000"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

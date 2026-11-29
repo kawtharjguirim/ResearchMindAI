@@ -39,6 +39,11 @@ class MemberRead(BaseModel):
     invited_at: datetime
 
 
+class MemberInvited(MemberRead):
+    # Vrai si le serveur est configuré pour envoyer l'email d'invitation (sinon, l'invitation existe sans email).
+    courriel_configure: bool
+
+
 class InvitationRead(BaseModel):
     id: str
     project_id: str
