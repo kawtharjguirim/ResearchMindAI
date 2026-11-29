@@ -39,6 +39,14 @@ class MemberRead(BaseModel):
     invited_at: datetime
 
 
+class ActivityRead(BaseModel):
+    id: str
+    actor: str          # email de l'auteur (ou « A member » s'il n'est pas connu)
+    action: str
+    summary: str
+    created_at: datetime
+
+
 class MemberInvited(MemberRead):
     # Vrai si le serveur est configuré pour envoyer l'email d'invitation (sinon, l'invitation existe sans email).
     courriel_configure: bool

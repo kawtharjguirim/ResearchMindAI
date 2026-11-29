@@ -22,6 +22,15 @@ export type Invitation = {
   invited_at: string;
 };
 
+// Journal du projet : qui a fait quoi (phase 5). actor : email de l'auteur, ou « A member ».
+export type ActivityEvent = {
+  id: string;
+  actor: string;
+  action: string;
+  summary: string;
+  created_at: string;
+};
+
 export const ROLE_LABEL: Record<ShareRole, string> = { editor: "Editor", reader: "Reader" };
 
 export const collaborationApi = {
@@ -34,4 +43,5 @@ export const collaborationApi = {
   invitations: () => request<Invitation[]>("/me/invitations"),
   accept: (invitationId: string) => request<Invitation>(`/me/invitations/${invitationId}/accept`, { method: "POST" }),
   decline: (invitationId: string) => request<void>(`/me/invitations/${invitationId}/decline`, { method: "POST" }),
+  activity: (projectId: string) => request<ActivityEvent[]>(`/projects/${projectId}/activity`),
 };

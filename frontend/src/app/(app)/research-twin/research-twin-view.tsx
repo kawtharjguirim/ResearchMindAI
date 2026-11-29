@@ -8,6 +8,7 @@ import { useToast } from "@/components/toast";
 import { Badge, btnPrimary, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, Progress, type Tone } from "@/components/ui";
 import { api, type Project, type ProjectStatus } from "@/lib/api";
 import { knowledgeApi, type Job } from "@/lib/knowledge";
+import { collaborationApi, type ActivityEvent } from "@/lib/collaboration";
 import { STATUSES, twinApi, type HistoryEvent, type ItemInput, type Section, type SourceRef, type Suggestion, type Twin, type TwinItem } from "@/lib/twin";
 
 const POLL_MS = 3000;
@@ -567,6 +568,7 @@ export function ResearchTwinView() {
   const [tab, setTab] = useState<Tab>("overview");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [history, setHistory] = useState<HistoryEvent[]>([]);
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [job, setJob] = useState<Job | null>(null);
   const [editingOverview, setEditingOverview] = useState(false);
 
@@ -583,6 +585,7 @@ export function ResearchTwinView() {
       setTwin(t);
       setSuggestions(s);
       setHistory(h);
+      collaborationApi.activity(projectId).then(setActivity).catch(() => setActivity([]));
       setError("");
     } catch (err) {
       setError((err as Error).message);
@@ -629,6 +632,7 @@ export function ResearchTwinView() {
     try {
       setTwin(await twinApi.update(projectId, changes));
       setHistory(await twinApi.history(projectId));
+      collaborationApi.activity(projectId).then(setActivity).catch(() => setActivity([]));
       toast("Research Twin updated");
     } catch (err) {
       toast((err as Error).message, false);
@@ -797,6 +801,22 @@ export function ResearchTwinView() {
               <p className="mt-3 text-sm text-gray-700 dark:text-gray-300">
                 <span className="font-medium">Research question:</span> {twin.research_question || "—"}
               </p>
+              <h3 className="mt-8 text-sm font-semibold text-gray-800 dark:text-white/90">Project activity</h3>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Who did what on this project, most recent first.</p>
+              {activity.length === 0 ? (
+                <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No activity yet.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-gray-100 dark:divide-white/5">
+                  {activity.slice(0, 30).map((e) => (
+                    <li key={e.id} className="py-2 text-sm">
+                      <p className="text-gray-800 dark:text-white/90">{e.summary}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {e.actor} · {dateCourte(e.created_at)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <h3 className="mt-8 text-sm font-semibold text-gray-800 dark:text-white/90">Research timeline</h3>
               {history.length === 0 ? (
                 <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">No event yet.</p>
@@ -807,6 +827,7 @@ export function ResearchTwinView() {
                       <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-primary-400" />
                       <p className="text-gray-800 dark:text-white/90">{h.summary || ACTION_LABEL[h.action] || h.action}</p>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {h.actor && `${h.actor} · `}
                         {ACTION_LABEL[h.action] ?? h.action} · {dateCourte(h.created_at)}
                       </p>
                     </li>

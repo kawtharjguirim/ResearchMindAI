@@ -24,7 +24,7 @@ from app.schemas.critic import CriticDecide, CriticDecisionRead, CriticReport
 from app.schemas.reasoning import ReasonRequest, ReasonResponse
 from app.services import critic
 from app.services import knowledge_graph as kg
-from app.services import liens_sources, portee, reasoning
+from app.services import activity, liens_sources, portee, reasoning
 
 router = APIRouter(prefix="/knowledge-graph", tags=["knowledge-graph"])
 
@@ -138,7 +138,11 @@ def critic_decide(body: CriticDecide, project: str | None = Query(default=None),
         raise _erreur_neo4j(e) from e
     try:
         vue = kg.vue_utilisateur(driver, cible, reasoning.LIMITE_RELATIONS)
-        return critic.appliquer(db, driver, cible, vue, body.key, body.action, body.keep)
+        resultat = critic.appliquer(db, driver, cible, vue, body.key, body.action, body.keep)
+        if portee.projet_de(cible):
+            activity.journaliser(db, portee.projet_de(cible), user.id, "critic_decision", resultat["summary"])
+            db.commit()
+        return resultat
     except LookupError as e:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e

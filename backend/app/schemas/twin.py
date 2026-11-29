@@ -200,3 +200,4 @@ class HistoryRead(BaseModel):
     section: str
     summary: str
     created_at: datetime
+    actor: str = ""   # email de l'auteur du changement (ou « A member »)
