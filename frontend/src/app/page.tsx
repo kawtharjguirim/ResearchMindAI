@@ -7,6 +7,7 @@ import { SourceTabs } from "@/components/landing/source-tabs";
 import { Benefits, CtaBand, Faq, Features, Footer, LibraryBand, Profiles, SourcesStrip } from "@/components/landing/sections";
 import { HowItWorks } from "@/components/landing/how-it-works";
 import { TeamShowcase } from "@/components/landing/team-showcase";
+import { ScrollProgress } from "@/components/landing/scroll-progress";
 
 export const metadata: Metadata = {
   title: "ResearchMind AI : comprendre vos sources de recherche",
@@ -16,7 +17,8 @@ export const metadata: Metadata = {
 // Page d'accueil publique. Les personnes connectées sont redirigées vers leurs projets (middleware).
 export default function Home() {
   return (
-    <main className="min-h-screen overflow-hidden bg-white dark:bg-dark-primary">
+    <main className="min-h-screen overflow-x-clip bg-white dark:bg-dark-primary">
+      <ScrollProgress />
       <LandingHeader />
       <Hero />
       <SourcesStrip />
