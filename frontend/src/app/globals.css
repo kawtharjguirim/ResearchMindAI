@@ -119,3 +119,319 @@
     animation: none;
   }
 }
+
+/* ───── Landing page: entrance, ambient and hover animations ───── */
+.hero-glow {
+  background:
+    radial-gradient(70% 55% at 50% 0%, rgba(122, 90, 248, 0.14), transparent 70%),
+    radial-gradient(40% 40% at 90% 30%, rgba(255, 116, 94, 0.1), transparent 70%);
+}
+[data-theme="dark"] .hero-glow {
+  background:
+    radial-gradient(70% 55% at 50% 0%, rgba(122, 90, 248, 0.24), transparent 70%),
+    radial-gradient(40% 40% at 90% 30%, rgba(255, 116, 94, 0.12), transparent 70%);
+}
+.hero-orb {
+  background: radial-gradient(closest-side, rgba(122, 90, 248, 0.22), rgba(122, 90, 248, 0));
+  filter: blur(30px);
+  animation: breathe 9s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+/* Floating pills: each one drifts at its own rhythm. */
+@keyframes floatA {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-12px) rotate(1deg); }
+}
+@keyframes floatB {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(10px); }
+}
+@keyframes floatC {
+  0%, 100% { transform: translateY(0) rotate(1deg); }
+  50% { transform: translateY(-8px) rotate(-1.5deg); }
+}
+.float-a { animation: floatA 6s ease-in-out infinite; }
+.float-b { animation: floatB 7s ease-in-out infinite; }
+.float-c { animation: floatC 5.5s ease-in-out infinite; }
+
+/* Entrance animations. */
+@keyframes wordIn {
+  from { opacity: 0; transform: translateY(0.6em) rotateX(55deg); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.word-in {
+  animation: wordIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: 50% 100%;
+}
+@keyframes up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+.anim-up { animation: up 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.75) translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.pill-pop { animation: pop 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pop-in { animation: pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Hero title: the last words get a slow moving gradient. */
+.shimmer-text {
+  background-image: linear-gradient(100deg, #6938ef 0%, #9b8afb 30%, #f472b6 50%, #9b8afb 70%, #6938ef 100%);
+  background-size: 250% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% center; }
+  to { background-position: 0% center; }
+}
+
+/* Top chip with a light sweep. */
+.gradient-chip {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, #f4f3ff, #fdf2fa);
+  border: 1px solid #e4e0fd;
+  box-shadow: 0 10px 25px -14px rgba(122, 90, 248, 0.6);
+}
+[data-theme="dark"] .gradient-chip {
+  background: linear-gradient(90deg, rgba(122, 90, 248, 0.22), rgba(255, 116, 197, 0.12));
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.chip-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.8) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: shine 3.6s ease-in-out 1.4s infinite;
+  pointer-events: none;
+}
+@keyframes shine {
+  0% { transform: translateX(-100%); }
+  45%, 100% { transform: translateX(100%); }
+}
+
+/* Primary button: a sheen crosses it on hover. */
+.btn-shine {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn-shine::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-100%);
+  transition: transform 0.9s ease;
+}
+.btn-shine:hover::before { transform: translateX(100%); }
+
+/* Research Twin chips and trace lines (Benefits section). */
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.trace-line { animation: slideIn 0.6s ease-out both; }
+@keyframes chipGlow {
+  0%, 100% { background-color: transparent; box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  50% { background-color: rgba(255, 255, 255, 0.16); box-shadow: 0 0 18px 0 rgba(255, 255, 255, 0.25); }
+}
+.twin-chip { animation: chipGlow 4s ease-in-out infinite; }
+
+/* Reveal on scroll: sections fade up once they enter the viewport. */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.8s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.3s ease,
+    background-color 0.3s ease,
+    box-shadow 0.3s ease,
+    color 0.3s ease;
+}
+[data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+/* Animations inside a block start only when that block is revealed. */
+[data-reveal]:not(.is-visible) * {
+  animation-play-state: paused;
+}
+
+/* Cards that lift on hover. Declared after the reveal rules so the hover wins. */
+.lift-on-hover {
+  transition:
+    opacity 0.8s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.35s ease,
+    border-color 0.3s ease,
+    background-color 0.3s ease;
+}
+.lift-on-hover:hover { transform: translateY(-6px); }
+
+/* Feature cards: a soft light follows the pointer. */
+.spot { --mx: 50%; --my: 50%; }
+.spot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: radial-gradient(320px circle at var(--mx) var(--my), rgba(122, 90, 248, 0.14), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.spot:hover::before { opacity: 1; }
+.spot > * {
+  position: relative;
+  z-index: 1;
+}
+[data-theme="dark"] .spot::before {
+  background: radial-gradient(320px circle at var(--mx) var(--my), rgba(155, 138, 251, 0.2), transparent 70%);
+}
+
+.feature-icon {
+  display: inline-flex;
+  width: 56px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #7a5af8, #b5b1ff);
+  box-shadow: 0 12px 24px -12px rgba(122, 90, 248, 0.8);
+}
+
+/* Source tabs: the panel slides in on each change. */
+.swap-in { animation: slideUp 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.swap-in .stagger-2 { animation: slideUp 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both; }
+
+/* Figure curves draw themselves; the video progress bar grows. */
+@keyframes draw {
+  to { stroke-dashoffset: 0; }
+}
+.draw-line {
+  stroke-dasharray: 600;
+  stroke-dashoffset: 600;
+  animation: draw 1.6s ease-out 0.2s forwards;
+}
+.draw-line.draw-delay { animation-delay: 0.45s; }
+@keyframes grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.progress-grow {
+  transform-origin: left center;
+  animation: grow 1.4s ease-out 0.3s both;
+}
+
+/* Animated demo in the hero. */
+.typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.typing-dots i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: dot 1.2s ease-in-out infinite;
+}
+.typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+  40% { transform: translateY(-3px); opacity: 1; }
+}
+.demo-fade { transition: opacity 0.4s ease; }
+.caret::after {
+  content: "|";
+  margin-left: 2px;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% { opacity: 0; }
+}
+.demo-src.is-hit {
+  background-color: var(--color-primary-50);
+  color: var(--color-primary-700);
+}
+[data-theme="dark"] .demo-src.is-hit {
+  background-color: rgba(122, 90, 248, 0.18);
+  color: #d9d6fe;
+}
+
+/* FAQ and header menus: hide the native marker, animate the opening. */
+.faq > summary::-webkit-details-marker { display: none; }
+@keyframes drop {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.faq[open] > .faq-body { animation: drop 0.35s ease-out both; }
+.menu-details > summary::-webkit-details-marker { display: none; }
+.menu-details[open] > div { animation: drop 0.2s ease-out both; }
+.menu-details[open] .menu-chevron { transform: rotate(180deg); }
+
+/* Closing call to action: a slowly moving gradient. */
+.cta-aurora {
+  background: linear-gradient(120deg, #6938ef, #7a5af8, #c026d3, #6938ef);
+  background-size: 300% 300%;
+  animation: aurora 12s ease-in-out infinite;
+}
+@keyframes aurora {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-orb,
+  .float-a,
+  .float-b,
+  .float-c,
+  .pill-pop,
+  .pop-in,
+  .anim-up,
+  .word-in,
+  .chip-shine::after,
+  .twin-chip,
+  .trace-line,
+  .swap-in,
+  .swap-in .stagger-2,
+  .progress-grow,
+  .typing-dots i,
+  .caret::after,
+  .shimmer-text,
+  .cta-aurora,
+  .faq[open] > .faq-body,
+  .menu-details[open] > div {
+    animation: none;
+  }
+  .draw-line {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+  .btn-shine::before { display: none; }
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

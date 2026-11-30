@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/components/icons";
 import { Badge } from "@/components/ui";
 import { SourcePill } from "./bits";
 import { SOURCE_TABS } from "./data";
 
 type TabKey = keyof typeof SOURCE_TABS;
+const KEYS = Object.keys(SOURCE_TABS) as TabKey[];
 
 const Bar = ({ w }: { w: number }) => <div className="h-2.5 rounded-full bg-gray-100 dark:bg-white/10" style={{ width: `${w}%` }} />;
 
@@ -142,22 +143,65 @@ function Preview({ tab }: { tab: TabKey }) {
 
 export function SourceTabs() {
   const [active, setActive] = useState<TabKey>("pdf");
+  const [auto, setAuto] = useState(true);
+  const hovered = useRef(false);
   const tab = SOURCE_TABS[active];
 
+  // Cycles through the source types every few seconds, until the visitor picks one.
+  // Paused while the pointer is over the section; off with reduced motion.
+  useEffect(() => {
+    if (!auto || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setInterval(() => {
+      if (!hovered.current) setActive((k) => KEYS[(KEYS.indexOf(k) + 1) % KEYS.length]);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [auto]);
+
+  const choose = (key: TabKey) => {
+    setAuto(false);
+    setActive(key);
+  };
+
+  // Left and right arrows move between the tabs, as in an ARIA tablist.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    const next = KEYS[(KEYS.indexOf(active) + step + KEYS.length) % KEYS.length];
+    choose(next);
+    document.getElementById(`source-tab-${next}`)?.focus();
+  };
+
   return (
-    <div data-reveal className="mt-10">
+    <div
+      data-reveal
+      className="mt-10"
+      onMouseEnter={() => {
+        hovered.current = true;
+      }}
+      onMouseLeave={() => {
+        hovered.current = false;
+      }}
+    >
       <div className="flex justify-center">
-        <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-gray-100 p-1.5 dark:bg-white/5" role="tablist" aria-label="Source types">
-          {(Object.keys(SOURCE_TABS) as TabKey[]).map((key) => {
+        <div
+          className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-gray-100 p-1.5 dark:bg-white/5"
+          role="tablist"
+          aria-label="Source types"
+          onKeyDown={onKeyDown}
+        >
+          {KEYS.map((key) => {
             const t = SOURCE_TABS[key];
             const on = active === key;
             return (
               <button
                 key={key}
+                id={`source-tab-${key}`}
                 type="button"
                 role="tab"
                 aria-selected={on}
-                onClick={() => setActive(key)}
+                tabIndex={on ? 0 : -1}
+                onClick={() => choose(key)}
                 className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium transition ${
                   on
                     ? "bg-white text-gray-800 shadow-theme-xs dark:bg-white/15 dark:text-white"

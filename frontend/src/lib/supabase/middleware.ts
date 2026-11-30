@@ -29,7 +29,8 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
-  const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+  // La page d'accueil « / » est publique (correspondance exacte seulement).
+  const isPublic = path === "/" || PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
   const origin = publicOrigin(request);
 
@@ -38,7 +39,8 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(`${origin}/signin${search}`);
   }
 
-  if (user && AUTH_PAGES.includes(path)) {
+  // Une personne connectée n'a pas besoin de la page d'accueil : on l'envoie vers ses projets.
+  if (user && (AUTH_PAGES.includes(path) || path === "/")) {
     return NextResponse.redirect(`${origin}/projects`);
   }
 
