@@ -44,6 +44,15 @@ class Settings(BaseSettings):
     # Adresse publique de l'application, pour le lien de l'email.
     app_public_url: str = "http://localhost:3000"
 
+    # Stripe (abonnements). Clés de test (sk_test_...) pendant le développement.
+    # Sans STRIPE_SECRET_KEY, les paiements sont désactivés et l'API répond 503.
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""  # whsec_... (stripe listen, ou Dashboard > Webhooks)
+    stripe_price_researcher_monthly: str = ""  # price_... de chaque forfait et période
+    stripe_price_researcher_yearly: str = ""
+    stripe_price_lab_monthly: str = ""
+    stripe_price_lab_yearly: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
