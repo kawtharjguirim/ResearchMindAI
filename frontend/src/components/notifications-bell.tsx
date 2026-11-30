@@ -25,8 +25,10 @@ function Panneau({
   donnees,
   onOuvrirItem,
   onToutLire,
+  erreur,
 }: {
   donnees: NotificationList | null;
+  erreur: string;
   onOuvrirItem: (n: NotificationItem) => void;
   onToutLire: () => void;
 }) {
@@ -47,7 +49,12 @@ function Panneau({
         )}
       </div>
 
-      {donnees === null ? (
+      {donnees === null && erreur ? (
+        <div className="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+          <p>Notifications could not be loaded.</p>
+          <p className="mt-1 break-words text-xs text-gray-400">{erreur}</p>
+        </div>
+      ) : donnees === null ? (
         <div className="space-y-2 p-2">
           <div className="h-14 animate-pulse rounded-xl bg-gray-100 dark:bg-white/10" />
           <div className="h-14 animate-pulse rounded-xl bg-gray-100 dark:bg-white/10" />
@@ -91,13 +98,16 @@ export function NotificationsBell() {
   const toast = useToast();
   const [ouvert, setOuvert] = useState(false);
   const [donnees, setDonnees] = useState<NotificationList | null>(null);
+  const [erreur, setErreur] = useState("");
   const racine = useRef<HTMLDivElement>(null);
 
   const charger = useCallback(async () => {
     try {
       setDonnees(await notificationsApi.list());
-    } catch {
-      // Erreur réseau passagère : nouvel essai au prochain intervalle.
+      setErreur("");
+    } catch (err) {
+      // Erreur passagère : affichée dans le panneau, et nouvel essai au prochain intervalle.
+      setErreur((err as Error).message || "Notifications are unavailable.");
     }
   }, []);
 
@@ -161,7 +171,7 @@ export function NotificationsBell() {
           </span>
         )}
       </button>
-      {ouvert && <Panneau donnees={donnees} onOuvrirItem={ouvrirItem} onToutLire={toutLire} />}
+      {ouvert && <Panneau donnees={donnees} erreur={erreur} onOuvrirItem={ouvrirItem} onToutLire={toutLire} />}
     </div>
   );
 }

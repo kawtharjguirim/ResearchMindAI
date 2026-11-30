@@ -10,7 +10,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models.activity import UserDirectory
+from app.models.collaboration import ProjectMember
 from app.models.notification import Notification
+from app.models.project import Project
 
 LIMITE_LISTE = 30
 
@@ -23,6 +25,23 @@ def utilisateur_par_email(db: Session, email: str) -> str | None:
 def notifier(db: Session, user_id: str, kind: str, titre: str, corps: str = "", lien: str = "") -> None:
     """Ajoute une notification à la session ; l'appelant valide (commit) avec le reste de son action."""
     db.add(Notification(user_id=user_id, kind=kind, title=titre[:200], body=corps[:2000], link=lien[:300]))
+
+
+def notifier_projet(db: Session, projet_id: str, acteur: str, kind: str, titre_modele: str, corps: str = "", lien: str = "") -> None:
+    """
+    Notifie le propriétaire et les membres actifs d'un projet, sauf la personne qui a fait l'action.
+    Dans le titre, « {projet} » est remplacé par le titre du projet.
+    """
+    projet = db.get(Project, projet_id)
+    if projet is None:
+        return
+    membres = db.scalars(select(ProjectMember.user_id).where(
+        ProjectMember.project_id == projet_id, ProjectMember.status == "active",
+        ProjectMember.user_id.is_not(None))).all()
+    destinataires = dict.fromkeys([projet.user_id, *membres])   # sans doublon
+    for user_id in destinataires:
+        if user_id and user_id != acteur:
+            notifier(db, user_id, kind, titre_modele.replace("{projet}", projet.title), corps, lien)
 
 
 def lister(db: Session, user_id: str) -> list[Notification]:

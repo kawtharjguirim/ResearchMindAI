@@ -26,7 +26,7 @@ from app.core.media_token import sign_play_token, verify_play_token
 from app.db.session import get_db
 from app.models.source import Chunk, Source, SourceStatus, SourceType
 from app.schemas.source import PlayLink, SourceRead, TranscriptChunk, UrlSourceCreate
-from app.services import activity, collaboration, papers
+from app.services import activity, collaboration, notifications, papers
 from app.services.video import pipeline
 from app.services.video.config import EXT_VIDEO, TAILLE_MAX_VIDEO, VIDEOS_DIR
 from app.services.video.youtube import extraire_id
@@ -113,6 +113,8 @@ async def upload_video(
     db.add(source)
     if project_id:
         activity.journaliser(db, project_id, user.id, "source_added", f"Added the video « {source.title} »")
+        notifications.notifier_projet(db, project_id, user.id, "source_added", "Source added to « {projet} »",
+                                      f"« {source.title} » — added by {activity.libelle(db, user.id)}.", "/sources")
     db.commit()
     db.refresh(source)
     background.add_task(pipeline.traiter_source, source.id)
@@ -150,6 +152,8 @@ def import_url(
     db.add(source)
     if body.project_id:
         activity.journaliser(db, body.project_id, user.id, "source_added", f"Added the link « {source.title} »")
+        notifications.notifier_projet(db, body.project_id, user.id, "source_added", "Source added to « {projet} »",
+                                      f"« {source.title} » — added by {activity.libelle(db, user.id)}.", "/sources")
     db.commit()
     db.refresh(source)
     background.add_task(traitement, source.id)
@@ -217,6 +221,8 @@ async def upload_pdf(
     db.add(source)
     if project_id:
         activity.journaliser(db, project_id, user.id, "source_added", f"Added the document « {source.title} »")
+        notifications.notifier_projet(db, project_id, user.id, "source_added", "Source added to « {projet} »",
+                                      f"« {source.title} » — added by {activity.libelle(db, user.id)}.", "/sources")
     db.commit()
     db.refresh(source)
     background.add_task(pipeline.traiter_source_document, source.id)
@@ -259,6 +265,8 @@ def delete_source(source_id: str, db: Session = Depends(get_db), user: CurrentUs
     path = pipeline.chemin_video(source) if source.filename else None
     if source.project_id:
         activity.journaliser(db, source.project_id, user.id, "source_deleted", f"Deleted « {source.title} »")
+        notifications.notifier_projet(db, source.project_id, user.id, "source_deleted", "Source removed from « {projet} »",
+                                      f"« {source.title} » — removed by {activity.libelle(db, user.id)}.", "/sources")
     db.delete(source)
     db.commit()
     pipeline.oublier(source_id)
