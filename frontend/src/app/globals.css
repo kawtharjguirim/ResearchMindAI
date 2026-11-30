@@ -435,3 +435,50 @@
     transition: none;
   }
 }
+
+/* ───── Landing page: smooth anchors, marquee and popular plan ───── */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+.marquee-track {
+  animation: marquee 32s linear infinite;
+}
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* Popular plan: a border whose gradient turns around. */
+@property --angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.plan-hot {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    conic-gradient(from var(--angle), #7a5af8, #f472b6, #38bdf8, #7a5af8) border-box;
+  animation: plan-spin 5s linear infinite;
+}
+[data-theme="dark"] .plan-hot {
+  background:
+    linear-gradient(#1a2231, #1a2231) padding-box,
+    conic-gradient(from var(--angle), #7a5af8, #f472b6, #38bdf8, #7a5af8) border-box;
+}
+@keyframes plan-spin {
+  to { --angle: 360deg; }
+}
+
+/* Declared last so they win over the base rules above. */
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track,
+  .plan-hot {
+    animation: none;
+  }
+}

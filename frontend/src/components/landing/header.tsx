@@ -42,6 +42,25 @@ export function LandingHeader() {
     return () => document.removeEventListener("click", onClick);
   }, []);
 
+  // Highlights the nav link of the section currently on screen (Features, Pricing, Contact).
+  const [current, setCurrent] = useState<string | null>(null);
+  useEffect(() => {
+    const sections = ["features", "pricing", "contact"]
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    const observer = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          const id = e.target.id;
+          setCurrent((prev) => (e.isIntersecting ? id : prev === id ? null : prev));
+        }),
+      { rootMargin: "-40% 0px -55% 0px" },
+    );
+    sections.forEach((s) => observer.observe(s));
+    return () => observer.disconnect();
+  }, []);
+  const linkClass = (id: string) => `${navLink}${current === id ? " !text-primary-500" : ""}`;
+
   return (
     <header
       className={`sticky top-0 z-50 border-b border-gray-100 bg-white/90 py-5 backdrop-blur transition-shadow duration-300 dark:border-gray-800 dark:bg-dark-primary/90 ${
@@ -54,19 +73,19 @@ export function LandingHeader() {
         </div>
 
         <nav className="hidden items-center gap-1 xl:flex 2xl:gap-3" aria-label="Site navigation">
-          <Link href="/" aria-current="page" className={`${navLink} !text-primary-500`}>
+          <Link href="/" aria-current={current === null ? "page" : undefined} className={current === null ? `${navLink} !text-primary-500` : navLink}>
             Home
           </Link>
           <Link href="/assistant" className={navLink}>
             Assistant
           </Link>
-          <a href="#features" className={navLink}>
+          <a href="#features" className={linkClass("features")}>
             Features
           </a>
-          <a href="#pricing" className={navLink}>
+          <a href="#pricing" className={linkClass("pricing")}>
             Pricing
           </a>
-          <a href="#contact" className={navLink}>
+          <a href="#contact" className={linkClass("contact")}>
             Contact
           </a>
           <details className="menu-details relative">

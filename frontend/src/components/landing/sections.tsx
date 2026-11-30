@@ -18,26 +18,33 @@ export function SourcesStrip() {
       <p data-reveal className="px-5 text-center text-lg text-gray-500 dark:text-gray-400">
         All your scientific sources, in a single project
       </p>
-      <ul className="mx-auto mt-8 flex max-w-[1100px] flex-wrap items-center justify-center gap-4 px-5">
-        {items.map(([type, label], i) => (
-          <li
-            key={type}
-            data-reveal
-            style={{ transitionDelay: `${i * 70}ms` }}
-            className="inline-flex items-center gap-3 rounded-full border border-gray-200 bg-white py-2 pl-2 pr-6 text-lg font-medium text-gray-700 transition hover:border-primary-200 dark:border-gray-700 dark:bg-white/5 dark:text-gray-200"
-          >
-            <SourceIcon type={type} />
-            {label}
-          </li>
-        ))}
-      </ul>
+      {/* The list is repeated so the marquee loops seamlessly; the copy is hidden from screen readers. */}
+      <div data-reveal className="mt-8 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
+        <ul className="marquee-track flex w-max motion-reduce:w-auto motion-reduce:flex-wrap motion-reduce:justify-center" aria-label="Supported sources">
+          {[...items, ...items].map(([type, label], i) => {
+            const copy = i >= items.length;
+            return (
+              <li
+                key={`${label}-${i}`}
+                aria-hidden={copy || undefined}
+                className={`mr-4 inline-flex shrink-0 items-center gap-3 rounded-full border border-gray-200 bg-white py-2 pl-2 pr-6 text-lg font-medium text-gray-700 transition hover:border-primary-200 dark:border-gray-700 dark:bg-white/5 dark:text-gray-200 ${
+                  copy ? "motion-reduce:hidden" : ""
+                }`}
+              >
+                <SourceIcon type={type} />
+                {label}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </section>
   );
 }
 
 export function Features() {
   return (
-    <section id="features" className="bg-gray-50 py-24 dark:bg-[#101828]">
+    <section id="features" className="scroll-mt-28 bg-gray-50 py-24 dark:bg-[#101828]">
       <div className="mx-auto max-w-[1000px] px-5">
         <SectionTitle
           title="Everything a researcher needs, in one place"
