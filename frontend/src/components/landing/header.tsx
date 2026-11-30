@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
 import { ThemeButton } from "@/components/theme";
 import { LandingLogo } from "./bits";
@@ -21,6 +21,15 @@ const PAGES: [string, string][] = [
 ];
 
 export function LandingHeader() {
+  // A soft shadow appears under the header once the page is scrolled.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   // Close the dropdown menus when clicking outside them or on one of their links.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -34,7 +43,11 @@ export function LandingHeader() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-gray-100 bg-white/90 py-5 backdrop-blur dark:border-gray-800 dark:bg-dark-primary/90">
+    <header
+      className={`sticky top-0 z-50 border-b border-gray-100 bg-white/90 py-5 backdrop-blur transition-shadow duration-300 dark:border-gray-800 dark:bg-dark-primary/90 ${
+        scrolled ? "shadow-theme-lg" : ""
+      }`}
+    >
       <div className="grid w-full grid-cols-[auto_1fr] items-center gap-4 px-5 sm:px-8 xl:grid-cols-[1fr_auto_1fr] xl:px-9">
         <div>
           <LandingLogo big />

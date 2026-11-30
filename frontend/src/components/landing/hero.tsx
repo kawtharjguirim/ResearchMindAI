@@ -109,7 +109,8 @@ export function Hero() {
             {TITLE.split(" ").map((word, i) => (
               <span key={i} aria-hidden="true">
                 <span className="word-in inline-block" style={{ animationDelay: `${0.12 + i * 0.07}s` }}>
-                  {word}
+                  {/* "grounded in evidence" (from the 5th word) gets the moving gradient */}
+                  {i >= 4 ? <span className="shimmer-text">{word}</span> : word}
                 </span>{" "}
               </span>
             ))}

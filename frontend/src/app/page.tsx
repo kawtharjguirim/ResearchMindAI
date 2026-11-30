@@ -1,6 +1,32 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { Hero } from "@/components/landing/hero";
+import { LandingHeader } from "@/components/landing/header";
+import { Pricing } from "@/components/landing/pricing";
+import { RevealOnScroll } from "@/components/landing/reveal";
+import { SourceTabs } from "@/components/landing/source-tabs";
+import { Benefits, CtaBand, Faq, Features, Footer, Profiles, SourcesStrip } from "@/components/landing/sections";
 
-// The marketing landing page comes in a later step; until then "/" opens the app.
+export const metadata: Metadata = {
+  title: "ResearchMind AI : comprendre vos sources de recherche",
+  description: "Importez vos articles, vidéos et documents, posez vos questions, et retrouvez chaque réponse avec sa source exacte.",
+};
+
+// Page d'accueil publique. Les personnes connectées sont redirigées vers leurs projets (middleware).
 export default function Home() {
-  redirect("/projects");
+  return (
+    <main className="min-h-screen overflow-hidden bg-white dark:bg-dark-primary">
+      <LandingHeader />
+      <Hero />
+      <SourcesStrip />
+      <Features />
+      <SourceTabs />
+      <Benefits />
+      <Profiles />
+      <Pricing />
+      <Faq />
+      <CtaBand />
+      <Footer />
+      <RevealOnScroll />
+    </main>
+  );
 }

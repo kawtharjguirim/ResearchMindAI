@@ -3,6 +3,7 @@ import { Icon } from "@/components/icons";
 import { SourceIcon, type SourceType } from "@/components/ui";
 import { LandingLogo, SectionTitle } from "./bits";
 import { FAQ, FEATURES, PROFILES } from "./data";
+import { SpotCard } from "./spot-card";
 
 export function SourcesStrip() {
   const items: [SourceType, string][] = [
@@ -44,18 +45,17 @@ export function Features() {
         />
         <div className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(([icon, title, text], i) => (
-            <div
+            <SpotCard
               key={title}
-              data-reveal
               style={{ transitionDelay: `${(i % 3) * 90}ms` }}
-              className="lift-on-hover group rounded-[20px] border border-gray-200 bg-white p-8 transition hover:border-primary-200 hover:shadow-theme-lg dark:border-white/10 dark:bg-dark-primary"
+              className="lift-on-hover group rounded-[20px] border border-gray-200 bg-white p-8 hover:border-primary-200 hover:shadow-theme-lg dark:border-white/10 dark:bg-dark-primary"
             >
               <span className="feature-icon transition group-hover:scale-105">
                 <Icon name={icon} className="size-7 text-white" />
               </span>
               <h3 className="mt-7 text-xl font-semibold text-gray-800 dark:text-white/90">{title}</h3>
               <p className="mt-3 text-sm leading-relaxed text-gray-500 dark:text-gray-400">{text}</p>
-            </div>
+            </SpotCard>
           ))}
         </div>
       </div>
@@ -198,6 +198,38 @@ export function Faq() {
               <p className="faq-body pb-5 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{answer}</p>
             </details>
           ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// Closing call to action, just above the footer.
+export function CtaBand() {
+  return (
+    <section className="px-5 py-24">
+      <div data-reveal className="cta-aurora relative mx-auto max-w-[1000px] overflow-hidden rounded-[32px] px-6 py-16 text-center shadow-theme-lg sm:px-12">
+        <span aria-hidden className="pointer-events-none absolute -left-16 -top-16 size-64 rounded-full bg-white/10 blur-3xl" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-20 -right-10 size-72 rounded-full bg-fuchsia-300/20 blur-3xl" />
+        <h2 className="relative text-3xl font-bold tracking-tight text-white md:text-[40px] md:leading-[48px]">
+          Bring your research together
+        </h2>
+        <p className="relative mx-auto mt-4 max-w-xl text-base leading-relaxed text-white/85">
+          Create a free account, import your first source, and get answers that point back to the exact passage.
+        </p>
+        <div className="relative mt-9 flex flex-wrap justify-center gap-4">
+          <Link
+            href="/signup"
+            className="inline-flex h-12 items-center rounded-full bg-white px-7 text-[15px] font-semibold text-primary-600 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl"
+          >
+            Start for free
+          </Link>
+          <Link
+            href="/assistant"
+            className="inline-flex h-12 items-center rounded-full border border-white/40 px-7 text-[15px] font-medium text-white transition hover:bg-white/10"
+          >
+            Explore the assistant
+          </Link>
         </div>
       </div>
     </section>
