@@ -4,7 +4,9 @@ import { LandingHeader } from "@/components/landing/header";
 import { Pricing } from "@/components/landing/pricing";
 import { RevealOnScroll } from "@/components/landing/reveal";
 import { SourceTabs } from "@/components/landing/source-tabs";
-import { Benefits, CtaBand, Faq, Features, Footer, Profiles, SourcesStrip } from "@/components/landing/sections";
+import { Benefits, CtaBand, Faq, Features, Footer, LibraryBand, Profiles, SourcesStrip } from "@/components/landing/sections";
+import { HowItWorks } from "@/components/landing/how-it-works";
+import { TeamShowcase } from "@/components/landing/team-showcase";
 
 export const metadata: Metadata = {
   title: "ResearchMind AI : comprendre vos sources de recherche",
@@ -18,9 +20,12 @@ export default function Home() {
       <LandingHeader />
       <Hero />
       <SourcesStrip />
+      <HowItWorks />
       <Features />
       <SourceTabs />
       <Benefits />
+      <TeamShowcase />
+      <LibraryBand />
       <Profiles />
       <Pricing />
       <Faq />

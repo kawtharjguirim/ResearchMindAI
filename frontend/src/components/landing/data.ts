@@ -7,7 +7,10 @@ export const FEATURES: [IconName, string, string][] = [
   ["shield", "Evidence-backed answers", "Every answer cites its source: page, figure or video timestamp."],
   ["search", "Hybrid search", "BM25, semantic search and reranking to retrieve the most relevant passages."],
   ["target", "Research Twin", "A structured, evolving view of your project: question, hypotheses, methods, results."],
-  ["network", "Knowledge Graph", "Papers, methods, datasets and results linked in a navigable graph."],
+  ["network", "Shared Knowledge Graph", "One graph per project, linking papers, methods, datasets and results so the whole team can navigate them."],
+  ["users", "Team workspace", "Invite colleagues by email as readers, editors or owners, and work on the same sources and research."],
+  ["book", "Built-in library", "Search a collection of arXiv papers and attach the ones you need to your projects."],
+  ["clock", "Activity journal", "A journal of who did what in each project, and notifications when something needs your attention."],
   ["bar", "A model that is measured, not assumed", "The search engine is chosen through experiments: baselines, ML, Deep Learning, fine-tuning."],
 ];
 
@@ -157,6 +160,14 @@ export const FAQ: [string, string][] = [
   [
     "Which languages can I ask questions in?",
     "English or French, including on sources written in the other language. The assistant answers in the language of the question.",
+  ],
+  [
+    "Can I work on a project with my team?",
+    "Yes. Invite people by email and choose their role. Readers consult the sources and the Research Twin, editors add sources and keep the research up to date, and owners manage the members. Pending invitations appear in the notification bell.",
+  ],
+  [
+    "What is the built-in library?",
+    "A collection of arXiv papers across six disciplines: mathematics, computer science, physics, biology, finance and economics, and statistics. You can search it and attach the papers you need to a project.",
   ],
 ];
 

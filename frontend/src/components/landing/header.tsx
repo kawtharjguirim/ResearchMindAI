@@ -60,6 +60,9 @@ export function LandingHeader() {
           <Link href="/assistant" className={navLink}>
             Assistant
           </Link>
+          <a href="#features" className={navLink}>
+            Features
+          </a>
           <a href="#pricing" className={navLink}>
             Pricing
           </a>
@@ -100,6 +103,9 @@ export function LandingHeader() {
               <Link href="/assistant" className="block rounded-xl px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">
                 Assistant
               </Link>
+              <a href="#features" className="block rounded-xl px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">
+                Features
+              </a>
               <a href="#pricing" className="block rounded-xl px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-white/5">
                 Pricing
               </a>

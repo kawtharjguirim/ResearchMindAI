@@ -140,6 +140,40 @@ export function Benefits() {
   );
 }
 
+const DISCIPLINES = ["Mathematics", "Computer science", "Physics", "Biology", "Finance & economics", "Statistics"];
+
+// Teaser for the built-in library, with its six disciplines.
+export function LibraryBand() {
+  return (
+    <section className="bg-gray-50 py-24 dark:bg-[#101828]">
+      <div className="mx-auto grid max-w-[1100px] items-center gap-12 px-5 md:grid-cols-2">
+        <div data-reveal>
+          <p className="text-sm font-semibold uppercase tracking-wider text-primary-500">Built-in library</p>
+          <h2 className="mt-3 text-3xl font-bold tracking-tight text-gray-800 dark:text-white/90 md:text-[40px] md:leading-[48px]">
+            Start from papers you can already search
+          </h2>
+          <p className="mt-4 text-base leading-relaxed text-gray-500 dark:text-gray-400">
+            A collection of arXiv papers across six disciplines. Search it by title, author or abstract, then attach the papers you need to a
+            project to keep them with your research.
+          </p>
+        </div>
+        <ul className="flex flex-wrap gap-3" aria-label="Disciplines in the library">
+          {DISCIPLINES.map((d, i) => (
+            <li
+              key={d}
+              data-reveal
+              style={{ transitionDelay: `${i * 70}ms` }}
+              className="lift-on-hover cursor-default rounded-full border border-gray-200 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:border-primary-300 hover:text-primary-600 hover:shadow-theme-sm dark:border-white/10 dark:bg-dark-primary dark:text-gray-200"
+            >
+              {d}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export function Profiles() {
   return (
     <section className="bg-white py-24 dark:bg-dark-primary">
