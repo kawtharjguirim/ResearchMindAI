@@ -20,7 +20,7 @@ from app.models.project import Project
 from app.schemas.collaboration import ActivityRead, InvitationRead, MemberInvite, MemberInvited, MemberRead, MemberUpdate
 from app.services import activity
 from app.services import collaboration as service
-from app.services import courriel
+from app.services import courriel, notifications
 
 router = APIRouter(tags=["collaboration"])
 
@@ -64,6 +64,11 @@ def invite(project_id: str, body: MemberInvite, background: BackgroundTasks, db:
                            invited_by=user.id)
     db.add(membre)
     activity.journaliser(db, projet.id, user.id, "member_invited", f"Invited {membre.email} as {membre.role}")
+    destinataire = notifications.utilisateur_par_email(db, membre.email)
+    if destinataire:
+        notifications.notifier(db, destinataire, "invitation_received", f"Invitation to « {projet.title} »",
+                               f"You are invited to collaborate as {membre.role}. Accept or decline it on the invitations page.",
+                               "/invitations")
     db.commit()
     db.refresh(membre)
     # Email envoyé après la réponse : un SMTP lent ou en panne ne bloque pas l'invitation.
@@ -74,9 +79,12 @@ def invite(project_id: str, body: MemberInvite, background: BackgroundTasks, db:
 @router.patch("/projects/{project_id}/members/{membre_id}", response_model=MemberRead)
 def change_role(project_id: str, membre_id: str, body: MemberUpdate, db: Session = Depends(get_db),
                 user: CurrentUser = Depends(get_current_user)):
-    service.acces(db, project_id, user, "owner")
+    projet, _ = service.acces(db, project_id, user, "owner")
     membre = _membre(db, project_id, membre_id)
     membre.role = body.role
+    if membre.user_id:
+        notifications.notifier(db, membre.user_id, "member_role_changed", f"Your role on « {projet.title} » changed",
+                               f"You are now {membre.role} on this project.", f"/research-twin?project={project_id}")
     activity.journaliser(db, project_id, user.id, "member_role", f"Changed {membre.email} to {membre.role}")
     db.commit()
     db.refresh(membre)
@@ -86,7 +94,7 @@ def change_role(project_id: str, membre_id: str, body: MemberUpdate, db: Session
 @router.delete("/projects/{project_id}/members/{membre_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove(project_id: str, membre_id: str, db: Session = Depends(get_db),
            user: CurrentUser = Depends(get_current_user)):
-    _, role = service.acces(db, project_id, user, "reader")
+    projet, role = service.acces(db, project_id, user, "reader")
     membre = _membre(db, project_id, membre_id)
     if role != "owner" and membre.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can remove other members.")
@@ -96,6 +104,12 @@ def remove(project_id: str, membre_id: str, db: Session = Depends(get_db),
         activity.journaliser(db, project_id, user.id, "member_removed", f"Removed {membre.email}")
     else:
         activity.journaliser(db, project_id, user.id, "member_left", "Left the project")
+    if membre.status == "active" and membre.user_id:
+        if role == "owner":
+            notifications.notifier(db, membre.user_id, "member_removed", f"Removed from « {projet.title} »",
+                                   "The owner removed you from this project.", "/team")
+        else:
+            notifications.notifier(db, projet.user_id, "member_left", f"{membre.email} left « {projet.title} »", "", "/team")
     db.delete(membre)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -112,6 +126,8 @@ def accept(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser 
     membre.user_id = user.id
     membre.status = "active"
     activity.journaliser(db, membre.project_id, user.id, "member_joined", f"Joined as {membre.role}")
+    notifications.notifier(db, projet.user_id, "invitation_accepted", f"{membre.email} joined « {projet.title} »",
+                           f"Joined as {membre.role}.", "/team")
     db.commit()
     db.refresh(membre)
     return _lire_invitation(membre, projet)
@@ -119,7 +135,8 @@ def accept(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser 
 
 @router.post("/me/invitations/{invitation_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
 def decline(invitation_id: str, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
-    membre, _ = service.invitation_de(db, invitation_id, user)
+    membre, projet = service.invitation_de(db, invitation_id, user)
+    notifications.notifier(db, projet.user_id, "invitation_declined", f"{membre.email} declined « {projet.title} »", "", "/team")
     db.delete(membre)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

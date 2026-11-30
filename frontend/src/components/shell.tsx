@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { Logo } from "./logo";
+import { NotificationsBell } from "./notifications-bell";
 import { ThemeButton } from "./theme";
 import { useToast } from "./toast";
 import { getSupabase } from "@/lib/supabase/client";
@@ -53,15 +54,7 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
         </div>
         <div className="flex items-center gap-3">
           <ThemeButton />
-          <button
-            type="button"
-            onClick={() => toast("No new notifications")}
-            className="relative inline-flex size-11 items-center justify-center rounded-full border border-gray-200 text-gray-500 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-white/5"
-            aria-label="Notifications"
-          >
-            <Icon name="bell" />
-            <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-[#F79009]" />
-          </button>
+          <NotificationsBell />
           <button
             type="button"
             onClick={signOut}
