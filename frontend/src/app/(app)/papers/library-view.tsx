@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, type IconName } from "@/components/icons";
 import { CompteurAnime, entree, useEntree } from "@/components/motion";
 import { Badge, btnSecondary, card, inputPill, type Tone } from "@/components/ui";
-import { domainLabel, domainTone, DOMAINS, licenseLabel, papersApi, type PaperSummary } from "@/lib/papers";
+import { domainLabel, domainTone, DOMAINS, licenseLabel, papersApi, type MyPapersSummary, type PaperSummary } from "@/lib/papers";
 
 type Sort = "title" | "newest" | "oldest";
 
@@ -110,6 +110,11 @@ export function LibraryView() {
   const [query, setQuery] = useState("");
   const [domain, setDomain] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>("title");
+  const [mine, setMine] = useState<MyPapersSummary | null>(null);
+
+  useEffect(() => {
+    papersApi.summary().then(setMine).catch(() => setMine(null));
+  }, []);
 
   const load = useCallback(async () => {
     setError("");
@@ -153,7 +158,7 @@ export function LibraryView() {
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <Statistique icone="book" valeur={papers ? papers.length : null} libelle="Papers" index={0} />
         <Statistique icone="layers" valeur={papers ? domainKeys.length : null} libelle="Domains" index={1} />
-        <Statistique icone="shield" valeur="CC BY · CC0" libelle="Open licenses only" index={2} />
+        <Statistique icone="folder" valeur={mine ? mine.papers : null} libelle="Articles in my projects" index={2} />
       </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">

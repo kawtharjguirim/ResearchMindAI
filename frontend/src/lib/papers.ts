@@ -39,6 +39,10 @@ export function licenseLabel(url: string) {
   return m ? `CC ${m[1].toUpperCase()} ${m[2]}` : url;
 }
 
+// Articles rattachés à mes projets (phase 7).
+export type MyPapersSummary = { projects: number; papers: number };
+export type ProjetArticleChoix = { project_id: string; title: string; role: string; attached: boolean };
+
 export const papersApi = {
   list: () => request<PaperSummary[]>("/papers"),
   get: (docId: string, chunkId?: string | null) => {
@@ -46,4 +50,10 @@ export const papersApi = {
     return request<Paper>(`/papers/${encodeURIComponent(docId)}${query}`);
   },
   pdf: (docId: string) => requestBlob(`/papers/${encodeURIComponent(docId)}/pdf`),
+  summary: () => request<MyPapersSummary>("/me/papers/summary"),
+  mesProjets: (docId: string) => request<ProjetArticleChoix[]>(`/me/papers/${encodeURIComponent(docId)}/projets`),
+  attacher: (projectId: string, docId: string) =>
+    request<PaperSummary>(`/projects/${projectId}/papers`, { method: "POST", body: JSON.stringify({ doc_id: docId }) }),
+  detacher: (projectId: string, docId: string) =>
+    request<void>(`/projects/${projectId}/papers/${encodeURIComponent(docId)}`, { method: "DELETE" }),
 };

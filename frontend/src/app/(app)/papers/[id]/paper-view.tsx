@@ -3,8 +3,105 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icons";
-import { Badge, btnSecondary, card, SourceIcon } from "@/components/ui";
-import { domainLabel, domainTone, licenseLabel, papersApi, type Paper } from "@/lib/papers";
+import { entree, useEntree } from "@/components/motion";
+import { useToast } from "@/components/toast";
+import { Badge, btnSecondary, btnSmPrimary, btnSmSecondary, card, SourceIcon } from "@/components/ui";
+import { domainLabel, domainTone, licenseLabel, papersApi, type Paper, type ProjetArticleChoix } from "@/lib/papers";
+
+const ROLE: Record<string, string> = { owner: "Owner", editor: "Editor", reader: "Reader" };
+
+// Une ligne par projet : rattacher ou retirer l'article (éditeur), ou seulement voir son état (lecteur).
+function LigneProjet({ choix, index, occupe, onBasculer }: { choix: ProjetArticleChoix; index: number; occupe: boolean; onBasculer: () => void }) {
+  const entre = useEntree();
+  const e = entree(entre, index);
+  const peutModifier = choix.role !== "reader";
+  return (
+    <li
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 p-4 transition-all duration-500 ease-out hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md motion-reduce:transition-none dark:border-white/5 dark:hover:border-primary-500/40 ${e.className}`}
+      style={e.style}
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <span
+          className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors duration-300 ${
+            choix.attached
+              ? "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"
+              : "bg-gray-100 text-gray-400 dark:bg-white/10"
+          }`}
+        >
+          <Icon name={choix.attached ? "check" : "folder"} className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">{choix.title}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {choix.attached ? "In this project" : "Not in this project"} · {ROLE[choix.role] ?? choix.role}
+          </p>
+        </div>
+      </div>
+      {peutModifier ? (
+        <button type="button" disabled={occupe} onClick={onBasculer} className={`${choix.attached ? btnSmSecondary : btnSmPrimary} disabled:opacity-50`}>
+          {choix.attached ? "Remove" : "Add to project"}
+        </button>
+      ) : (
+        <span className="text-xs text-gray-400">Read only</span>
+      )}
+    </li>
+  );
+}
+
+// Section « In my projects » : les projets où je peux voir cet article, et s'il y est déjà.
+function ProjetsDeLArticle({ docId }: { docId: string }) {
+  const toast = useToast();
+  const [choix, setChoix] = useState<ProjetArticleChoix[] | null>(null);
+  const [occupe, setOccupe] = useState("");
+
+  useEffect(() => {
+    papersApi.mesProjets(docId).then(setChoix).catch(() => setChoix([]));
+  }, [docId]);
+
+  async function basculer(c: ProjetArticleChoix) {
+    setOccupe(c.project_id);
+    try {
+      if (c.attached) await papersApi.detacher(c.project_id, docId);
+      else await papersApi.attacher(c.project_id, docId);
+      setChoix((liste) => (liste ?? []).map((x) => (x.project_id === c.project_id ? { ...x, attached: !c.attached } : x)));
+      toast(c.attached ? `Removed from « ${c.title} »` : `Added to « ${c.title} »`);
+    } catch (err) {
+      toast((err as Error).message, false);
+    } finally {
+      setOccupe("");
+    }
+  }
+
+  if (choix === null) return <div className={`${card} mt-6 h-28 animate-pulse`} />;
+
+  return (
+    <section className={`${card} mt-6 p-6`}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-gray-800 dark:text-white/90">In my projects</h2>
+        {choix.length > 0 && (
+          <span className="text-xs text-gray-400">
+            {choix.filter((c) => c.attached).length} of {choix.length}
+          </span>
+        )}
+      </div>
+      {choix.length === 0 ? (
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+          You have no project yet.{" "}
+          <Link href="/projects" className="text-primary-600 hover:underline dark:text-primary-300">
+            Create one
+          </Link>{" "}
+          to add papers to it.
+        </p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {choix.map((c, i) => (
+            <LigneProjet key={c.project_id} choix={c} index={i} occupe={occupe === c.project_id} onBasculer={() => basculer(c)} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 export function PaperView({ docId, chunkId }: { docId: string; chunkId: string | null }) {
   const [paper, setPaper] = useState<Paper | null>(null);
@@ -87,6 +184,8 @@ export function PaperView({ docId, chunkId }: { docId: string; chunkId: string |
           </div>
         </div>
       </div>
+
+      <ProjetsDeLArticle docId={paper.doc_id} />
 
       {chunkId && (
         <div className={`${card} mt-6 p-6`}>

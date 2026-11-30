@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.activity import ActivityEvent
+from app.models.project_paper import ProjectPaper
 from app.models.collaboration import ProjectMember
 from app.models.project import Project
 from app.schemas.project import DashboardStats, ProjectCreate, ProjectRead, ProjectUpdate
@@ -100,7 +101,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db), user: Current
     project, _ = service.acces(db, project_id, user, "owner")
     # Le Research Twin et les membres sont supprimés avec le projet (aussi sous SQLite, qui n'applique pas ON DELETE CASCADE).
     from app.models.twin import ResearchTwin, TwinHistory, TwinItem, TwinSuggestion
-    for modele in (ProjectMember, ActivityEvent, TwinItem, TwinSuggestion, TwinHistory, ResearchTwin):
+    for modele in (ProjectMember, ActivityEvent, ProjectPaper, TwinItem, TwinSuggestion, TwinHistory, ResearchTwin):
         db.query(modele).filter(modele.project_id == project.id).delete(synchronize_session=False)
     db.delete(project)
     db.commit()
