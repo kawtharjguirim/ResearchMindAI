@@ -212,9 +212,6 @@ export function TeamView() {
     <div className="mx-auto max-w-[1200px] px-5 py-8 sm:px-8">
       <header>
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-white/90">Team</h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Invite people to your projects, see who can do what, and find the projects shared with you.
-        </p>
       </header>
 
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
