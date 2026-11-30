@@ -210,10 +210,6 @@ export function TeamView() {
 
   return (
     <div className="mx-auto max-w-[1200px] px-5 py-8 sm:px-8">
-      <header>
-        <h1 className="text-2xl font-semibold text-gray-800 dark:text-white/90">Team</h1>
-      </header>
-
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
         <Indicateur index={0} label="Invitations waiting" valeur={invitations?.length ?? 0} icone="bell" href="/invitations" />
         <Indicateur index={1} label="Projects you manage" valeur={mesProjets.length} icone="folder" />
