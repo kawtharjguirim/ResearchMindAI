@@ -6,6 +6,7 @@ si ce n'est pas déjà enregistré tel quel). Il permet d'afficher un auteur à 
 Le journal garde pour chaque action sur un projet : l'auteur, l'action et un résumé lisible.
 """
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.activity import ActivityEvent, UserDirectory
@@ -19,8 +20,16 @@ def memoriser_utilisateur(db: Session, user_id: str, email: str | None, full_nam
     ligne = db.get(UserDirectory, user_id)
     if ligne is None:
         db.add(UserDirectory(user_id=user_id, email=email, full_name=full_name))
-        db.commit()
-    elif (ligne.email, ligne.full_name) != (email, full_name):
+        try:
+            db.commit()
+            return
+        except IntegrityError:
+            # Deux requêtes arrivées en même temps ont voulu créer la même ligne : l'autre a gagné.
+            db.rollback()
+            ligne = db.get(UserDirectory, user_id)
+            if ligne is None:
+                return
+    if (ligne.email, ligne.full_name) != (email, full_name):
         ligne.email, ligne.full_name = email, full_name
         db.commit()
 
