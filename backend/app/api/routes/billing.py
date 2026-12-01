@@ -13,7 +13,7 @@ from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.billing import FREE_PLAN
-from app.schemas.billing import BillingRead, CheckoutIn, UrlRead
+from app.schemas.billing import BillingRead, CheckoutIn, OverviewRead, UrlRead
 from app.services import billing
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -32,6 +32,23 @@ def my_billing(
         "status": sub.status if sub else "free",
         "current_period_end": sub.current_period_end if sub else None,
         "can_manage": bool(sub and sub.stripe_customer_id),
+    }
+
+
+@router.get("/overview", response_model=OverviewRead)
+def overview(
+    db: Session = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+):
+    """Page « Plan & billing » : forfait, période, prochain montant et historique des paiements."""
+    sub = billing.current(db, user.id)
+    return {
+        "enabled": billing.enabled(settings),
+        "plan": sub.plan if sub else FREE_PLAN,
+        "status": sub.status if sub else "free",
+        "can_manage": bool(sub and sub.stripe_customer_id),
+        **billing.overview_details(settings, sub),
     }
 
 

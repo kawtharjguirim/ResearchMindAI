@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Montant } from "@/components/animated-amount";
 import { Icon } from "@/components/icons";
 import { SectionTitle } from "./bits";
 import { PLANS } from "./data";
@@ -11,35 +12,6 @@ const BUTTON = {
   gradient: "gradient-btn",
   dark: "bg-gray-700 text-white hover:bg-gray-800 dark:bg-white/15 dark:hover:bg-white/25",
 };
-
-// Shows a price that counts smoothly to its new value when the billing period changes.
-function Montant({ valeur }: { valeur: number }) {
-  const [shown, setShown] = useState(valeur);
-  const current = useRef(valeur);
-
-  useEffect(() => {
-    const from = current.current;
-    if (from === valeur || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      current.current = valeur;
-      setShown(valeur);
-      return;
-    }
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const k = Math.min(1, (now - start) / 600);
-      const eased = 1 - Math.pow(1 - k, 3);
-      const v = Math.round(from + (valeur - from) * eased);
-      current.current = v;
-      setShown(v);
-      if (k < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [valeur]);
-
-  return <>€{shown}</>;
-}
 
 export function Pricing() {
   const [yearly, setYearly] = useState(false);

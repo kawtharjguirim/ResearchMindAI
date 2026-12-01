@@ -98,12 +98,82 @@ def read_event(settings: Settings, payload: bytes, signature: str):
         raise InvalidSignature(str(exc)) from exc
 
 
+def _as_dict(obj):
+    """Stripe objects are not dicts in recent library versions: convert them for reading."""
+    return obj.to_dict() if hasattr(obj, "to_dict") else obj
+
+
+def _interval_of_price(settings: Settings, price_id: str) -> str | None:
+    for (_plan, interval), value in _prices(settings).items():
+        if value and value == price_id:
+            return interval
+    return None
+
+
+def _invoice(d: dict) -> dict:
+    return {
+        "id": d.get("id", ""),
+        "number": d.get("number"),
+        "created": _timestamp(d.get("created")),
+        "amount": int(d.get("amount_paid") or 0),  # en centimes
+        "currency": d.get("currency") or "eur",
+        "status": d.get("status") or "",
+        "hosted_url": d.get("hosted_invoice_url"),
+        "pdf_url": d.get("invoice_pdf"),
+    }
+
+
+def overview_details(settings: Settings, sub: Subscription | None) -> dict:
+    """Détails lus chez Stripe : période en cours, fin de période, prochain montant et historique des factures.
+    Si Stripe ne répond pas, les champs restent vides au lieu de faire échouer la page."""
+    details = {
+        "interval": None,
+        "current_period_start": None,
+        "current_period_end": None,
+        "cancel_at_period_end": False,
+        "upcoming": None,
+        "invoices": [],
+    }
+    if not enabled(settings) or sub is None or not sub.stripe_customer_id:
+        return details
+
+    stripe.api_key = settings.stripe_secret_key
+    try:
+        if sub.stripe_subscription_id:
+            s = _as_dict(stripe.Subscription.retrieve(sub.stripe_subscription_id))
+            item = _first_item(s)
+            details["interval"] = _interval_of_price(settings, (item.get("price") or {}).get("id") or "")
+            details["current_period_start"] = _timestamp(s.get("current_period_start") or item.get("current_period_start"))
+            details["current_period_end"] = _timestamp(s.get("current_period_end") or item.get("current_period_end"))
+            details["cancel_at_period_end"] = bool(s.get("cancel_at_period_end"))
+        listing = stripe.Invoice.list(customer=sub.stripe_customer_id, limit=24)
+        details["invoices"] = [_invoice(_as_dict(i)) for i in listing.data]
+    except stripe.StripeError:
+        return details
+
+    # Prochain montant : create_preview dans les versions récentes de la bibliothèque, upcoming dans les anciennes.
+    upcoming = getattr(stripe.Invoice, "create_preview", None) or getattr(stripe.Invoice, "upcoming", None)
+    if upcoming and sub.stripe_subscription_id:
+        try:
+            up = _as_dict(upcoming(customer=sub.stripe_customer_id, subscription=sub.stripe_subscription_id))
+            details["upcoming"] = {"amount": int(up.get("amount_due") or 0), "currency": up.get("currency") or "eur"}
+        except stripe.StripeError:
+            pass
+    return details
+
+
 def current(db: Session, user_id: str) -> Subscription | None:
     return db.get(Subscription, user_id)
 
 
+def _plain(event):
+    """Recent versions of the Stripe library return objects that are not dicts: convert them to plain dicts."""
+    return event.to_dict() if hasattr(event, "to_dict") else event
+
+
 def apply_event(db: Session, event, settings: Settings) -> bool:
     """Met à jour l'abonnement à partir d'un événement Stripe. Renvoie False si l'événement n'est pas utilisé."""
+    event = _plain(event)
     kind = event["type"]
     obj = event["data"]["object"]
     if kind == "checkout.session.completed":

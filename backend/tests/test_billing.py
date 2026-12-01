@@ -168,6 +168,66 @@ def test_signature_invalide_est_refusee(monkeypatch, client):
     assert r.status_code == 400
 
 
+def test_apercu_sans_client_stripe_est_vide(client):
+    body = client.get(f"{API}/billing/overview", headers=entete(UTILISATEUR)).json()
+    assert body["plan"] == "student"
+    assert body["invoices"] == [] and body["upcoming"] is None and body["interval"] is None
+
+
+def test_apercu_lit_periode_factures_et_prochain_montant(monkeypatch, client):
+    with SessionLocal() as db:
+        db.add(Subscription(user_id="u1", plan="lab", status="active", stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        db.commit()
+    monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid: {
+        "id": sid, "status": "active", "cancel_at_period_end": True,
+        "current_period_start": 1900000000 - 2592000, "current_period_end": 1900000000,
+        "items": {"data": [{"price": {"id": "price_l_an"}}]},
+    })
+    monkeypatch.setattr(stripe.Invoice, "list", lambda **kwargs: SimpleNamespace(data=[{
+        "id": "in_1", "number": "F-1", "created": 1899000000, "amount_paid": 38400, "currency": "eur",
+        "status": "paid", "hosted_invoice_url": "https://factures.test/in_1", "invoice_pdf": "https://pdf.test/in_1",
+    }]))
+    monkeypatch.setattr(stripe.Invoice, "create_preview", lambda **kwargs: {"amount_due": 38400, "currency": "eur"})
+
+    body = client.get(f"{API}/billing/overview", headers=entete(UTILISATEUR)).json()
+    assert body["interval"] == "yearly" and body["cancel_at_period_end"] is True
+    assert body["current_period_end"] is not None
+    assert body["invoices"][0]["amount"] == 38400 and body["invoices"][0]["status"] == "paid"
+    assert body["invoices"][0]["pdf_url"] == "https://pdf.test/in_1"
+    assert body["upcoming"] == {"amount": 38400, "currency": "eur"}
+
+
+def test_erreur_stripe_ne_casse_pas_l_apercu(monkeypatch, client):
+    with SessionLocal() as db:
+        db.add(Subscription(user_id="u1", plan="lab", status="active", stripe_customer_id="cus_1", stripe_subscription_id="sub_1"))
+        db.commit()
+
+    def panne(**kwargs):
+        raise stripe.StripeError("Stripe indisponible")
+
+    monkeypatch.setattr(stripe.Invoice, "list", panne)
+    monkeypatch.setattr(stripe.Subscription, "retrieve", lambda sid: {"id": sid, "items": {"data": []}})
+    r = client.get(f"{API}/billing/overview", headers=entete(UTILISATEUR))
+    assert r.status_code == 200
+    assert r.json()["plan"] == "lab" and r.json()["invoices"] == []
+
+
+def test_evenement_natif_stripe_est_traite():
+    """Régression : la bibliothèque Stripe renvoie des objets qui ne sont pas des dictionnaires (erreur 500 avant la correction)."""
+    ev = stripe.Event.construct_from({
+        "type": "checkout.session.completed",
+        "data": {"object": {
+            "mode": "subscription", "client_reference_id": "u1", "metadata": {"plan": "researcher"},
+            "customer": "cus_9", "subscription": "sub_9",
+        }},
+    }, "sk_test_factice")
+    with SessionLocal() as db:
+        assert billing.apply_event(db, ev, reglages()) is True
+    with SessionLocal() as db:
+        sub = db.get(Subscription, "u1")
+        assert sub.plan == "researcher" and sub.status == "active" and sub.stripe_subscription_id == "sub_9"
+
+
 def test_evenement_non_utilise_ne_change_rien(monkeypatch, client):
     ev = evenement("invoice.created", {"id": "in_1"})
     assert envoyer_evenement(monkeypatch, client, ev).status_code == 200
