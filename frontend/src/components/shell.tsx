@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { Logo } from "./logo";
 import { NotificationsBell } from "./notifications-bell";
 import { ThemeButton } from "./theme";
 import { PlanWidget } from "./plan-widget";
-import { getSupabase } from "@/lib/supabase/client";
 
 // Ordre du menu : Dashboard, My projects, Sources, Research assistant, Research Twin, Knowledge Graph,
 // History, Team, Plan & billing. Library, absente de cet ordre, reste accessible en dernier.
@@ -35,7 +34,6 @@ function initials(user: ShellUser) {
 
 export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [pathname]);
@@ -55,12 +53,6 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
     return () => window.removeEventListener("resize", mesure);
   }, [pathname]);
 
-  async function signOut() {
-    await getSupabase().auth.signOut();
-    router.replace("/signin");
-    router.refresh();
-  }
-
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-gray-50 dark:bg-dark-primary">
       <header className="z-50 flex h-[65px] shrink-0 items-center border-b border-gray-100 bg-white px-4 dark:border-gray-800 dark:bg-dark-primary sm:px-6">
@@ -73,14 +65,17 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
         <div className="flex items-center gap-3">
           <ThemeButton />
           <NotificationsBell />
-          <button
-            type="button"
-            onClick={signOut}
-            title={`Sign out${user.email ? ` (${user.email})` : ""}`}
-            className="inline-flex size-11 items-center justify-center rounded-full bg-primary-100 text-sm font-semibold text-primary-700 dark:bg-primary-500/20 dark:text-primary-200"
+          <Link
+            href="/profile"
+            title="Profile and settings"
+            aria-label="Profile and settings"
+            aria-current={pathname === "/profile" ? "page" : undefined}
+            className={`inline-flex size-11 items-center justify-center rounded-full bg-primary-100 text-sm font-semibold text-primary-700 transition hover:scale-105 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary-300/40 dark:bg-primary-500/20 dark:text-primary-200 ${
+              pathname === "/profile" ? "ring-2 ring-primary-400" : ""
+            }`}
           >
             {initials(user)}
-          </button>
+          </Link>
         </div>
       </header>
 
