@@ -1,20 +1,43 @@
 "use client";
 
+// My projects: search, filters and sorting, animated cards with a progress ring, and the create and share windows.
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { Icon } from "@/components/icons";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { CountUp } from "@/components/animated-amount";
+import { Icon, type IconName } from "@/components/icons";
 import { useToast } from "@/components/toast";
-import { Badge, btnPrimary, btnSecondary, btnSmSecondary, card, Progress, SourceIcon, type SourceType, type Tone } from "@/components/ui";
+import { Badge, btnPrimary, btnSecondary, btnSmSecondary, card, inputPill, SourceIcon, type SourceType, type Tone } from "@/components/ui";
 import { api, type DashboardStats, type Project, type ProjectInput, type ProjectStatus } from "@/lib/api";
 import { collaborationApi, ROLE_LABEL, type Invitation, type ShareRole } from "@/lib/collaboration";
 import { NewProjectModal } from "./new-project-modal";
 import { ShareModal } from "./share-modal";
 
-const STATUS: Record<ProjectStatus, [string, Tone]> = {
-  in_progress: ["In progress", "violet"],
-  literature_review: ["Literature review", "blue"],
-  writing: ["Writing", "green"],
+const STATUS: Record<ProjectStatus, { label: string; tone: Tone; color: string; bar: string }> = {
+  in_progress: { label: "In progress", tone: "violet", color: "#7a5af8", bar: "from-violet-400 via-purple-500 to-fuchsia-500" },
+  literature_review: { label: "Literature review", tone: "blue", color: "#1C9EF6", bar: "from-sky-400 via-blue-500 to-indigo-600" },
+  writing: { label: "Writing", tone: "green", color: "#12b76a", bar: "from-emerald-300 via-teal-400 to-cyan-500" },
 };
+
+const FILTERS: [ProjectStatus | "all", string][] = [
+  ["all", "All"],
+  ["in_progress", "In progress"],
+  ["literature_review", "Literature review"],
+  ["writing", "Writing"],
+];
+
+const STATS: { key: keyof DashboardStats; label: string; icon: IconName; color: string }[] = [
+  { key: "active_projects", label: "Active projects", icon: "folder", color: "#7a5af8" },
+  { key: "indexed_sources", label: "Indexed sources", icon: "library", color: "#1C9EF6" },
+  { key: "questions_asked", label: "Questions asked", icon: "chat", color: "#f472b6" },
+  { key: "pending_suggestions", label: "Suggestions to review", icon: "target", color: "#F79009" },
+];
+
+// Light that follows the pointer over a card (CSS `.spot` in globals.css).
+function spotlight(e: MouseEvent<HTMLElement>) {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
+  e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
+}
 
 function updatedLabel(iso: string) {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -25,53 +48,98 @@ function updatedLabel(iso: string) {
   return `Updated on ${new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
-function ProjectCard({ p, onShare }: { p: Project; onShare: (p: Project) => void }) {
-  const [label, tone] = STATUS[p.status];
+// Circular progress that fills up from zero when the card appears.
+function Ring({ value, color }: { value: number; color: string }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(value), 150);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return (
+    <div className="relative size-12 shrink-0">
+      <svg viewBox="0 0 48 48" className="-rotate-90 size-full">
+        <circle cx="24" cy="24" r="19" fill="none" strokeWidth="5" className="stroke-gray-100 dark:stroke-white/10" />
+        <circle
+          cx="24"
+          cy="24"
+          r="19"
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          pathLength={100}
+          stroke={color}
+          strokeDasharray={`${shown} 100`}
+          style={{ transition: "stroke-dasharray 1s ease" }}
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold tabular-nums text-gray-700 dark:text-gray-200">
+        {value}%
+      </span>
+    </div>
+  );
+}
+
+function ProjectCard({ p, index, onShare }: { p: Project; index: number; onShare: (p: Project) => void }) {
+  const meta = STATUS[p.status];
   const sources = (Object.entries(p.sources) as [SourceType, number][]).filter(([, n]) => n > 0);
-  // Un projet partagé avec soi a un rôle différent de « owner » ; seul le propriétaire peut le partager.
+  // A project shared with you has a role other than owner; only the owner can share it.
   const partage = p.role !== undefined && p.role !== "owner";
   return (
-    <div className={`${card} flex flex-col p-6 transition hover:border-primary-200 dark:hover:border-primary-500/40`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={tone}>{label}</Badge>
-        {partage && <Badge tone="blue">Shared · {ROLE_LABEL[p.role as ShareRole]}</Badge>}
+    <article
+      onMouseMove={spotlight}
+      className="group spot fade-cell relative flex flex-col overflow-hidden rounded-[20px] border border-gray-200 bg-white p-6 shadow-theme-xs transition duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-theme-lg dark:border-white/10 dark:bg-dark-secondary dark:hover:border-primary-500/40"
+      style={{ animationDelay: `${index * 60}ms` }}
+    >
+      <span aria-hidden className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r transition-all duration-500 group-hover:h-2 ${meta.bar}`} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Badge tone={meta.tone}>{meta.label}</Badge>
+          {partage && <Badge tone="blue">Shared · {ROLE_LABEL[p.role as ShareRole]}</Badge>}
+        </div>
+        <Ring value={p.progress} color={meta.color} />
       </div>
-      <h3 className="mt-4 text-base font-semibold leading-snug text-gray-800 dark:text-white/90">
-        <Link href={`/research-twin?project=${p.id}`} className="hover:text-primary-600 dark:hover:text-primary-300">
+      <h3 className="mt-5 text-base font-semibold leading-snug text-gray-800 dark:text-white/90">
+        <Link href={`/research-twin?project=${p.id}`} className="transition hover:text-primary-600 dark:hover:text-primary-300">
           {p.title}
         </Link>
       </h3>
-      <p className="mt-2 line-clamp-2 text-sm text-gray-500 dark:text-gray-400">
-        {p.research_question || "Research question to be defined"}
-      </p>
-      <div className="mt-5 flex flex-wrap gap-3">
+      <p className="mt-2 line-clamp-2 text-sm text-gray-500 dark:text-gray-400">{p.research_question || "Research question to be defined"}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
         {sources.length ? (
           sources.map(([type, n]) => (
-            <span key={type} className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">
+            <span
+              key={type}
+              className="inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600 transition group-hover:bg-white dark:bg-white/5 dark:text-gray-300"
+            >
               <SourceIcon type={type} small />
-              {n}
+              <CountUp value={n} />
             </span>
           ))
         ) : (
           <span className="text-xs text-gray-400">No sources yet</span>
         )}
       </div>
-      <div className="mt-auto pt-6">
-        <div className="mb-2 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-          <span className="inline-flex items-center gap-1">
-            <Icon name="clock" className="size-3.5" />
-            {updatedLabel(p.updated_at)}
-          </span>
-          <span>{p.progress}%</span>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-6">
+        <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+          <Icon name="clock" className="size-3.5" />
+          {updatedLabel(p.updated_at)}
+        </span>
+        <div className="flex items-center gap-2">
+          {!partage && (
+            <button type="button" onClick={() => onShare(p)} className={btnSmSecondary}>
+              Share
+            </button>
+          )}
+          <Link
+            href={`/research-twin?project=${p.id}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-gray-900 px-3.5 text-xs font-medium text-white transition hover:-translate-y-0.5 dark:bg-white dark:text-gray-900"
+          >
+            Open
+            <Icon name="arrowLeft" className="size-3 rotate-180 transition group-hover:translate-x-0.5" />
+          </Link>
         </div>
-        <Progress value={p.progress} />
-        {!partage && (
-          <button type="button" onClick={() => onShare(p)} className={`${btnSmSecondary} mt-4`}>
-            Share
-          </button>
-        )}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -86,6 +154,26 @@ function SkeletonCard() {
   );
 }
 
+function StatCard({ label, icon, color, value, index }: { label: string; icon: IconName; color: string; value: number | undefined; index: number }) {
+  return (
+    <div
+      onMouseMove={spotlight}
+      className={`spot ${card} fade-cell relative overflow-hidden px-5 py-4 transition duration-300 hover:-translate-y-0.5 hover:shadow-theme-lg`}
+      style={{ animationDelay: `${index * 70}ms` }}
+    >
+      <div className="flex items-center gap-3">
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-md" style={{ background: color }}>
+          <Icon name={icon} className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm text-gray-500 dark:text-gray-400">{label}</p>
+          <p className="text-2xl font-semibold tabular-nums text-gray-800 dark:text-white/90">{value === undefined ? "–" : <CountUp value={value} />}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProjectsView() {
   const toast = useToast();
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -94,6 +182,9 @@ export function ProjectsView() {
   const [error, setError] = useState("");
   const [modal, setModal] = useState(false);
   const [sharing, setSharing] = useState<Project | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<ProjectStatus | "all">("all");
+  const [sort, setSort] = useState<"recent" | "name" | "progress">("recent");
 
   const load = useCallback(async () => {
     setError("");
@@ -119,30 +210,43 @@ export function ProjectsView() {
     toast("Project created");
   }
 
-  const statCards: [string, number | undefined][] = [
-    ["Active projects", stats?.active_projects],
-    ["Indexed sources", stats?.indexed_sources],
-    ["Questions asked", stats?.questions_asked],
-    ["Suggestions to review", stats?.pending_suggestions],
-  ];
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = (projects ?? []).filter(
+      (p) => (status === "all" || p.status === status) && (!q || `${p.title} ${p.research_question}`.toLowerCase().includes(q)),
+    );
+    if (sort === "name") return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    if (sort === "progress") return [...list].sort((a, b) => b.progress - a.progress);
+    return [...list].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+  }, [projects, query, status, sort]);
+
+  const countOf = (key: ProjectStatus | "all") => (key === "all" ? (projects?.length ?? 0) : (projects ?? []).filter((p) => p.status === key).length);
+  const noProjects = projects !== null && projects.length === 0;
+  const noMatch = projects !== null && projects.length > 0 && visible.length === 0;
 
   return (
     <>
       <div className="mx-auto max-w-[1200px] px-5 py-8 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold text-gray-800 dark:text-white/90">My projects</h1>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Find your research projects and their sources</p>
+            <h1 className="bg-gradient-to-r from-primary-600 via-violet-500 to-fuchsia-500 bg-clip-text text-3xl font-bold text-transparent dark:from-primary-300 dark:via-violet-300 dark:to-fuchsia-300">
+              My projects
+            </h1>
+            <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Find your research projects and their sources</p>
           </div>
-          <button type="button" onClick={() => setModal(true)} className={btnPrimary}>
+          <button type="button" onClick={() => setModal(true)} className={`${btnPrimary} btn-shine`}>
             <Icon name="plus" className="size-4" />
             New project
           </button>
         </div>
 
         {invitations.length > 0 && (
-          <div className={`${card} mt-6 flex flex-wrap items-center justify-between gap-3 p-4`}>
-            <p className="text-sm text-gray-700 dark:text-gray-300">
+          <div className={`${card} fade-cell mt-6 flex flex-wrap items-center justify-between gap-3 p-4`}>
+            <p className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
+              <span className="relative flex size-2.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-400 opacity-75" />
+                <span className="relative inline-flex size-2.5 rounded-full bg-primary-500" />
+              </span>
               You have {invitations.length} project invitation{invitations.length > 1 ? "s" : ""} waiting.
             </p>
             <Link href="/invitations" className={btnSecondary}>
@@ -152,18 +256,13 @@ export function ProjectsView() {
         )}
 
         <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {statCards.map(([label, value], i) => (
-            <div key={label} className={`${card} px-5 py-4`}>
-              <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
-              <p className={`mt-1 text-2xl font-semibold ${i === 3 ? "text-primary-600 dark:text-primary-300" : "text-gray-800 dark:text-white/90"}`}>
-                {value ?? "–"}
-              </p>
-            </div>
+          {STATS.map((s, i) => (
+            <StatCard key={s.key} label={s.label} icon={s.icon} color={s.color} value={stats?.[s.key]} index={i} />
           ))}
         </div>
 
         {error ? (
-          <div className={`${card} mt-8 flex flex-col items-center px-6 py-12 text-center`}>
+          <div className={`${card} fade-cell mt-8 flex flex-col items-center px-6 py-12 text-center`}>
             <span className="inline-flex size-12 items-center justify-center rounded-full bg-error-50 text-error-500 dark:bg-error-500/15">
               <Icon name="alert" className="size-6" />
             </span>
@@ -174,27 +273,112 @@ export function ProjectsView() {
               Try again
             </button>
           </div>
-        ) : (
-          <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {projects === null ? (
-              <>
-                <SkeletonCard />
-                <SkeletonCard />
-              </>
-            ) : (
-              projects.map((p) => <ProjectCard key={p.id} p={p} onShare={setSharing} />)
-            )}
-            <button
-              type="button"
-              onClick={() => setModal(true)}
-              className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-primary-200 bg-primary-50/40 text-primary-600 transition hover:border-primary-400 hover:bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/5 dark:text-primary-300"
-            >
-              <span className="inline-flex size-12 items-center justify-center rounded-full bg-white shadow-theme-xs dark:bg-white/10">
-                <Icon name="plus" className="size-6" />
-              </span>
-              <span className="text-sm font-medium">{projects?.length === 0 ? "Create your first project" : "Create a project"}</span>
+        ) : noProjects ? (
+          <div className={`${card} fade-cell mt-8 flex flex-col items-center px-6 py-16 text-center`}>
+            <span className="float-a inline-flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-500 to-violet-500 text-white shadow-lg shadow-primary-500/30">
+              <Icon name="folder" className="size-7" />
+            </span>
+            <p className="mt-6 text-lg font-semibold text-gray-800 dark:text-white/90">Start your first research project</p>
+            <p className="mt-2 max-w-md text-sm text-gray-500 dark:text-gray-400">
+              A project groups its sources, its questions and its Research Twin in one place.
+            </p>
+            <button type="button" onClick={() => setModal(true)} className={`${btnPrimary} btn-shine mt-6`}>
+              <Icon name="plus" className="size-4" />
+              Create a project
             </button>
           </div>
+        ) : (
+          <>
+            {/* Search, status filters and sorting */}
+            <div className="mt-8 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {FILTERS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={status === key}
+                    onClick={() => setStatus(key)}
+                    className={`inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm font-medium transition duration-200 hover:-translate-y-0.5 ${
+                      status === key
+                        ? "bg-gray-900 text-white shadow-md dark:bg-white dark:text-gray-900"
+                        : "border border-gray-200 bg-white text-gray-600 dark:border-white/10 dark:bg-white/5 dark:text-gray-300"
+                    }`}
+                  >
+                    {label}
+                    <span className="rounded-full bg-black/5 px-1.5 text-xs dark:bg-white/10">{countOf(key)}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row xl:w-[480px]">
+                <div className="relative flex-1">
+                  <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search by title or research question"
+                    aria-label="Search projects"
+                    className={`${inputPill} h-11 pl-11 pr-10 transition-shadow duration-300 focus:shadow-lg focus:shadow-primary-500/10`}
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery("")}
+                      aria-label="Clear search"
+                      className="absolute right-3 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10"
+                    >
+                      <Icon name="x" className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+                <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort projects" className={`${inputPill} h-11 sm:w-44`}>
+                  <option value="recent">Recently updated</option>
+                  <option value="name">Name (A–Z)</option>
+                  <option value="progress">Progress</option>
+                </select>
+              </div>
+            </div>
+
+            {noMatch ? (
+              <div className={`${card} fade-cell mt-8 flex flex-col items-center px-6 py-14 text-center`}>
+                <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-primary-100 to-violet-100 text-primary-500 dark:from-primary-500/20 dark:to-violet-500/20">
+                  <Icon name="search" className="size-6" />
+                </span>
+                <p className="mt-4 font-semibold text-gray-800 dark:text-white/90">No project matches</p>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Try another word, or clear the filters.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setStatus("all");
+                  }}
+                  className={`${btnSecondary} mt-5`}
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <div key={`${status}-${sort}`} className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {projects === null ? (
+                  <>
+                    <SkeletonCard />
+                    <SkeletonCard />
+                  </>
+                ) : (
+                  visible.map((p, i) => <ProjectCard key={p.id} p={p} index={i} onShare={setSharing} />)
+                )}
+                <button
+                  type="button"
+                  onClick={() => setModal(true)}
+                  className="group flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-[20px] border-2 border-dashed border-primary-200 bg-primary-50/40 text-primary-600 transition duration-300 hover:-translate-y-1 hover:border-primary-400 hover:bg-primary-50 dark:border-primary-500/30 dark:bg-primary-500/5 dark:text-primary-300"
+                >
+                  <span className="inline-flex size-12 items-center justify-center rounded-full bg-white shadow-theme-xs transition duration-300 group-hover:rotate-90 group-hover:scale-110 dark:bg-white/10">
+                    <Icon name="plus" className="size-6" />
+                  </span>
+                  <span className="text-sm font-medium">Create a project</span>
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
       {modal && <NewProjectModal onClose={() => setModal(false)} onCreate={create} />}
