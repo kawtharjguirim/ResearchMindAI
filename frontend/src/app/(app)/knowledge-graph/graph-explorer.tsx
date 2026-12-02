@@ -3,7 +3,7 @@
 // Exploration interactive du graphe validé : placement par forces, zoom et déplacement, filtres,
 // recherche, et panneau de détails qui montre la phrase exacte justifiant chaque relation.
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Icon } from "@/components/icons";
 import { Badge, card, inputPill, type Tone } from "@/components/ui";
 import { forceLayout, type Point } from "@/lib/graph-layout";
@@ -24,7 +24,8 @@ const SIMILAR_TONE: Record<SimilarLink["level"], Tone> = { "very close": "green"
 
 const ZOOM_MIN = 0.1;
 const ZOOM_MAX = 4;
-const ZOOM_LABELS = 1.4; // à partir de ce zoom, tous les noms sont affichés
+const ZOOM_LABELS = 1.4; // à partir de ce zoom, tous les noms d'entités sont affichés
+const ZOOM_DOCS = 1.1; // à partir de ce zoom, tous les noms de documents sont affichés
 const MAX_RESULTS = 8;
 
 type Evidence = { phrase: string; location: string; documentKey: string; date: string };
@@ -39,6 +40,7 @@ const colorOf = (n: GraphNode) => (isDoc(n) ? KIND_COLOR[kindOf(n)] : TYPE_COLOR
 export const typeColor = (type: string) => TYPE_COLOR[type as EntityType] ?? KIND_COLOR.paper;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const shorten = (s: string, max = 28) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 // Lien vers le document d'origine (source importée ou article arXiv).
 export function SourceLink({ documentKey, title, location }: { documentKey: string; title: string; location?: string }) {
@@ -73,17 +75,38 @@ function fitTransform(points: Point[], w: number, h: number): Transform | null {
   return { k, x: w / 2 - (k * (x0 + x1)) / 2, y: h / 2 - (k * (y0 + y1)) / 2 };
 }
 
-function Toggle({ on, color, label, count, onClick }: { on: boolean; color: string; label: string; count: number; onClick: () => void }) {
+// Groupe de filtres de la légende, avec son intitulé.
+function Grupo({ titre, children }: { titre: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">{titre}</span>
+      {children}
+    </div>
+  );
+}
+
+// Filtre de la légende : une pastille (un trait pour les liens) et un compteur. Éteint, il s'estompe.
+function Toggle({ on, color, label, count, ligne = false, onClick }: { on: boolean; color: string; label: string; count: number; ligne?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${on ? "border-gray-300 text-gray-800 dark:border-white/20 dark:text-white/90" : "border-gray-100 text-gray-400 line-through dark:border-white/5"}`}
+      className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs transition-all duration-200 hover:-translate-y-0.5 ${
+        on
+          ? "bg-white text-gray-800 shadow-sm ring-1 ring-gray-200 dark:bg-white/10 dark:text-white/90 dark:ring-white/10"
+          : "text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+      }`}
     >
-      <span className="size-2 rounded-full" style={{ background: color }} />
-      {label}
-      <span className="text-gray-400">{count}</span>
+      {ligne ? (
+        <svg width="16" height="6" aria-hidden className="shrink-0">
+          <line x1="0" y1="3" x2="16" y2="3" stroke={color} strokeWidth="2" strokeDasharray="4 3" strokeLinecap="round" />
+        </svg>
+      ) : (
+        <span className={`size-2.5 shrink-0 rounded-full transition-all duration-300 ${on ? "scale-100" : "scale-75 opacity-30"}`} style={{ background: color }} />
+      )}
+      <span className={on ? "" : "line-through"}>{label}</span>
+      <span className="tabular-nums text-gray-400">{count}</span>
     </button>
   );
 }
@@ -277,11 +300,13 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
 
   // ---------- Dessin ----------
 
-  const nbDocs = nodes.filter(isDoc).length;
+  // Libellés : à l'arrivée, seuls les nœuds importants sont nommés (les grappes de sources restent lisibles) ;
+  // le reste apparaît en zoomant, au survol, ou pour le nœud choisi et ses voisins.
   const showLabel = (n: GraphNode) => {
-    if (n.id === hovered) return true;
+    if (n.id === hovered || n.id === sel) return true;
     if (focus) return focus.has(n.id);
-    return t.k >= ZOOM_LABELS || degree(n.id) >= 3 || (isDoc(n) && nbDocs <= 30);
+    if (isDoc(n)) return t.k >= ZOOM_DOCS || degree(n.id) >= 3;
+    return t.k >= ZOOM_LABELS || degree(n.id) >= 3;
   };
   const radius = (n: GraphNode) => (isDoc(n) ? 7 + Math.min(6, Math.sqrt(degree(n.id))) : 4 + Math.min(6, 1.5 * Math.sqrt(degree(n.id))));
   // Nœuds mis en avant dessinés en dernier, donc au-dessus des autres.
@@ -291,195 +316,246 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
   const compteKind = (k: Kind) => view.nodes.filter((n) => isDoc(n) && kindOf(n) === k).length;
 
   return (
-    <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className={`${card} min-w-0 p-4`}>
-        {/* Recherche et filtres (ils servent aussi de légende) */}
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="relative w-full sm:w-64">
-            <input
-              className={`${inputPill} pl-10`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && resultats[0]) choose(resultats[0].id);
-                if (e.key === "Escape") setQuery("");
-              }}
-              placeholder="Find a node…"
-              aria-label="Find a node in the graph"
-            />
-            <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
-            {query.trim() && (
-              <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white py-1 shadow-theme-md dark:border-white/10 dark:bg-dark-secondary">
-                {resultats.length === 0 ? (
-                  <li className="px-4 py-2 text-sm text-gray-500">No match</li>
-                ) : (
-                  resultats.map((n) => (
-                    <li key={n.id}>
-                      <button type="button" onClick={() => choose(n.id)} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5">
-                        <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n) }} />
-                        <span className="truncate">{n.label}</span>
-                        <span className="ml-auto shrink-0 text-xs text-gray-400">{isDoc(n) ? "Document" : n.type}</span>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            )}
+    <div className="@container mt-4">
+      <div className="grid gap-4 @4xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className={`${card} min-w-0 p-4 sm:p-5`}>
+          {/* En-tête : ce qui est affiché, et la recherche */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-gray-800 dark:text-white/90">Graph explorer</p>
+              <p className="mt-0.5 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                {pluriel(nodes.length, "node")} · {pluriel(edges.length, "relation")} · {pluriel(similar.length, "content link")}
+              </p>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <input
+                className={`${inputPill} pl-11 transition-shadow duration-300 focus:shadow-md focus:shadow-primary-500/10`}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && resultats[0]) choose(resultats[0].id);
+                  if (e.key === "Escape") setQuery("");
+                }}
+                placeholder="Find a node…"
+                aria-label="Find a node in the graph"
+              />
+              <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
+              {query.trim() && (
+                <ul className="fade-cell absolute z-10 mt-1 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white py-1 shadow-theme-md dark:border-white/10 dark:bg-dark-secondary">
+                  {resultats.length === 0 ? (
+                    <li className="px-4 py-2 text-sm text-gray-500">No match</li>
+                  ) : (
+                    resultats.map((n) => (
+                      <li key={n.id}>
+                        <button type="button" onClick={() => choose(n.id)} className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5">
+                          <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n) }} />
+                          <span className="truncate">{n.label}</span>
+                          <span className="ml-auto shrink-0 text-xs text-gray-400">{isDoc(n) ? "Document" : n.type}</span>
+                        </button>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2 pt-2.5">
-            {ENTITY_TYPES.map((ty) => (
-              <Toggle key={ty} on={types.includes(ty)} color={TYPE_COLOR[ty]} label={ty} count={compteType(ty)} onClick={() => setTypes((l) => (l.includes(ty) ? l.filter((x) => x !== ty) : [...l, ty]))} />
-            ))}
-            <span className="mx-1 w-px bg-gray-200 dark:bg-white/10" />
-            {KINDS.map((k) => (
-              <Toggle key={k} on={kinds.includes(k)} color={KIND_COLOR[k]} label={KIND_LABEL[k]} count={compteKind(k)} onClick={() => setKinds((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]))} />
-            ))}
-            <Toggle on={showSimilar} color={SIMILAR_COLOR} label="Similar content" count={view.similar?.length ?? 0} onClick={() => setShowSimilar((v) => !v)} />
-          </div>
-        </div>
 
-        {/* Zone de dessin */}
-        <div ref={boxRef} className="relative mt-4 h-[460px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50/60 sm:h-[600px] dark:border-white/5 dark:bg-white/[0.02]">
-          {nodes.length === 0 ? (
-            <p className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500 dark:text-gray-400">No node matches these filters.</p>
-          ) : (
-            // Dessin seulement dans le navigateur, une fois la zone mesurée : le placement peut
-            // différer très légèrement entre le serveur et le navigateur (calcul en virgule flottante).
-            size.w > 0 && (
-            <svg
-              ref={svgRef}
-              width={size.w}
-              height={size.h}
-              className="cursor-grab touch-none select-none active:cursor-grabbing"
-              role="img"
-              aria-label={`Knowledge graph: ${nodes.length} nodes, ${edges.length} relations and ${similar.length} content links`}
-              onPointerDown={onBackgroundDown}
-              onPointerMove={onMove}
-              onPointerUp={onUp}
-              onPointerCancel={() => (gesture.current = null)}
-            >
-              <g transform={`translate(${t.x} ${t.y}) scale(${t.k})`}>
-                {/* Liens de contenu entre sources : pointillés, plus épais quand le contenu est plus proche. */}
-                {similar.map((l) => {
-                  const a = pos(l.source);
-                  const b = pos(l.target);
-                  const actif = focus !== null && (sel !== null ? l.source === sel || l.target === sel : focus.has(l.source) && focus.has(l.target));
-                  return (
-                    <line
-                      key={`sim-${l.source}-${l.target}`}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke={SIMILAR_COLOR}
-                      strokeDasharray="6 4"
-                      strokeWidth={SIMILAR_WIDTH[l.level] * (actif ? 1.4 : 1)}
-                      strokeOpacity={focus && !actif ? 0.15 : 0.85}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  );
-                })}
-                {edges.map((e) => {
-                  const a = pos(e.source);
-                  const b = pos(e.target);
-                  const actif = focus !== null && (sel !== null ? e.source === sel || e.target === sel : focus.has(e.source) && focus.has(e.target));
-                  return (
-                    <line
-                      key={e.key}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke={actif ? "#7A5AF8" : undefined}
-                      className={actif ? "" : "stroke-gray-300 dark:stroke-white/15"}
-                      strokeWidth={(actif ? 2 : 1) * (1 + 0.5 * Math.log2(e.evidences.length))}
-                      strokeOpacity={focus && !actif ? 0.25 : 1}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  );
-                })}
-                {ordre.map((n) => {
-                  const p = pos(n.id);
-                  const r = radius(n);
-                  const estompe = focus !== null && !focus.has(n.id);
-                  return (
-                    <g
-                      key={n.id}
-                      transform={`translate(${p.x} ${p.y})`}
-                      opacity={estompe ? 0.2 : 1}
-                      className="cursor-pointer"
-                      onPointerDown={(e) => onNodeDown(e, n.id)}
-                      onPointerEnter={() => setHovered(n.id)}
-                      onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
-                    >
-                      <title>{`${n.label} · ${isDoc(n) ? KIND_SINGULAR[kindOf(n)] : n.type}`}</title>
-                      {n.id === sel && <circle r={r + 5} fill="none" stroke="#7A5AF8" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
-                      {isDoc(n) ? (
-                        <rect x={-r} y={-r} width={2 * r} height={2 * r} rx={3} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-                      ) : (
-                        <circle r={r} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-                      )}
-                      {showLabel(n) && (
-                        <text
-                          x={r + 4 / t.k}
-                          y={4 / t.k}
-                          fontSize={11 / t.k}
-                          strokeWidth={3 / t.k}
-                          paintOrder="stroke"
-                          className={`fill-gray-700 stroke-white dark:fill-gray-200 dark:stroke-dark-secondary ${n.id === sel ? "font-semibold" : ""}`}
+          {/* Légende et filtres : un clic masque ou affiche une catégorie */}
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-gray-50/80 p-2.5 dark:bg-white/[0.03]">
+            <Grupo titre="Entities">
+              {ENTITY_TYPES.map((ty) => (
+                <Toggle
+                  key={ty}
+                  on={types.includes(ty)}
+                  color={TYPE_COLOR[ty]}
+                  label={ty}
+                  count={compteType(ty)}
+                  onClick={() => setTypes((l) => (l.includes(ty) ? l.filter((x) => x !== ty) : [...l, ty]))}
+                />
+              ))}
+            </Grupo>
+            <Grupo titre="Sources">
+              {KINDS.map((k) => (
+                <Toggle
+                  key={k}
+                  on={kinds.includes(k)}
+                  color={KIND_COLOR[k]}
+                  label={KIND_LABEL[k]}
+                  count={compteKind(k)}
+                  onClick={() => setKinds((l) => (l.includes(k) ? l.filter((x) => x !== k) : [...l, k]))}
+                />
+              ))}
+            </Grupo>
+            <Grupo titre="Links">
+              <Toggle ligne on={showSimilar} color={SIMILAR_COLOR} label="Similar content" count={view.similar?.length ?? 0} onClick={() => setShowSimilar((v) => !v)} />
+            </Grupo>
+          </div>
+
+          {/* Zone de dessin */}
+          <div
+            ref={boxRef}
+            className="relative mt-4 h-[440px] overflow-hidden rounded-2xl border border-gray-100 bg-white bg-[radial-gradient(rgba(102,112,133,0.22)_1px,transparent_1px)] [background-size:18px_18px] sm:h-[580px] dark:border-white/5 dark:bg-dark-secondary dark:bg-[radial-gradient(rgba(255,255,255,0.07)_1px,transparent_1px)]"
+          >
+            {nodes.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+                <span className="inline-flex size-11 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-white/10">
+                  <Icon name="search" className="size-5" />
+                </span>
+                <p className="text-sm text-gray-500 dark:text-gray-400">No node matches these filters. Turn a category back on in the legend above.</p>
+              </div>
+            ) : (
+              // Dessin seulement dans le navigateur, une fois la zone mesurée : le placement peut
+              // différer très légèrement entre le serveur et le navigateur (calcul en virgule flottante).
+              size.w > 0 && (
+                <svg
+                  ref={svgRef}
+                  width={size.w}
+                  height={size.h}
+                  className="cursor-grab touch-none select-none active:cursor-grabbing"
+                  role="img"
+                  aria-label={`Knowledge graph: ${nodes.length} nodes, ${edges.length} relations and ${similar.length} content links`}
+                  onPointerDown={onBackgroundDown}
+                  onPointerMove={onMove}
+                  onPointerUp={onUp}
+                  onPointerCancel={() => (gesture.current = null)}
+                >
+                  <g transform={`translate(${t.x} ${t.y}) scale(${t.k})`}>
+                    {/* Liens de contenu entre sources : pointillés, plus épais quand le contenu est plus proche. */}
+                    {similar.map((l) => {
+                      const a = pos(l.source);
+                      const b = pos(l.target);
+                      const actif = focus !== null && (sel !== null ? l.source === sel || l.target === sel : focus.has(l.source) && focus.has(l.target));
+                      return (
+                        <line
+                          key={`sim-${l.source}-${l.target}`}
+                          x1={a.x}
+                          y1={a.y}
+                          x2={b.x}
+                          y2={b.y}
+                          stroke={SIMILAR_COLOR}
+                          strokeDasharray="6 4"
+                          strokeWidth={SIMILAR_WIDTH[l.level] * (actif ? 1.4 : 1)}
+                          strokeOpacity={focus && !actif ? 0.15 : 0.85}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      );
+                    })}
+                    {edges.map((e) => {
+                      const a = pos(e.source);
+                      const b = pos(e.target);
+                      const actif = focus !== null && (sel !== null ? e.source === sel || e.target === sel : focus.has(e.source) && focus.has(e.target));
+                      return (
+                        <line
+                          key={e.key}
+                          x1={a.x}
+                          y1={a.y}
+                          x2={b.x}
+                          y2={b.y}
+                          stroke={actif ? "#7A5AF8" : undefined}
+                          className={`transition-all duration-300 ${actif ? "" : "stroke-gray-300 dark:stroke-white/15"}`}
+                          strokeWidth={(actif ? 2 : 1) * (1 + 0.5 * Math.log2(e.evidences.length))}
+                          strokeOpacity={focus && !actif ? 0.25 : 1}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      );
+                    })}
+                    {ordre.map((n) => {
+                      const p = pos(n.id);
+                      const r = radius(n);
+                      const estompe = focus !== null && !focus.has(n.id);
+                      const libelle = shorten(n.label, isDoc(n) && t.k < ZOOM_LABELS ? 20 : 28);
+                      return (
+                        <g
+                          key={n.id}
+                          transform={`translate(${p.x} ${p.y})`}
+                          opacity={estompe ? 0.2 : 1}
+                          className="cursor-pointer transition-opacity duration-300"
+                          onPointerDown={(e) => onNodeDown(e, n.id)}
+                          onPointerEnter={() => setHovered(n.id)}
+                          onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
                         >
-                          {shorten(n.label)}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
-            )
-          )}
+                          <title>{`${n.label} · ${isDoc(n) ? KIND_SINGULAR[kindOf(n)] : n.type}`}</title>
+                          {n.id === sel && <circle r={r + 5} fill="none" stroke="#7A5AF8" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+                          {isDoc(n) ? (
+                            <rect x={-r} y={-r} width={2 * r} height={2 * r} rx={3} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                          ) : (
+                            <circle r={r} fill={colorOf(n)} className="stroke-white dark:stroke-dark-secondary" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                          )}
+                          {showLabel(n) && (
+                            <text
+                              x={r + 4 / t.k}
+                              y={4 / t.k}
+                              fontSize={11 / t.k}
+                              strokeWidth={3 / t.k}
+                              paintOrder="stroke"
+                              className={`fill-gray-700 stroke-white dark:fill-gray-200 dark:stroke-dark-secondary ${n.id === sel ? "font-semibold" : ""}`}
+                            >
+                              {libelle}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </g>
+                </svg>
+              )
+            )}
 
-          <div className="absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-white/10 dark:bg-dark-secondary">
-            {(
-              [
-                ["Zoom in", "+", 1.3],
-                ["Zoom out", "−", 1 / 1.3],
-              ] as const
-            ).map(([label, text, facteur]) => (
+            {/* Commandes de zoom, regroupées dans un petit bloc */}
+            <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white/95 shadow-md backdrop-blur dark:border-white/10 dark:bg-dark-secondary/95">
+              {(
+                [
+                  ["Zoom in", "+", 1.3],
+                  ["Zoom out", "−", 1 / 1.3],
+                ] as const
+              ).map(([label, text, facteur]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setT((t) => zoomAround(t, size.w / 2, size.h / 2, facteur))}
+                  aria-label={label}
+                  title={label}
+                  className="flex size-9 items-center justify-center text-lg text-gray-600 transition hover:bg-primary-50 hover:text-primary-600 dark:text-gray-300 dark:hover:bg-white/5"
+                >
+                  {text}
+                </button>
+              ))}
               <button
-                key={label}
                 type="button"
-                onClick={() => setT((t) => zoomAround(t, size.w / 2, size.h / 2, facteur))}
-                aria-label={label}
-                title={label}
-                className="flex size-9 items-center justify-center text-lg text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/5"
+                onClick={fit}
+                aria-label="Fit the graph"
+                title="Fit the graph"
+                className="flex size-9 items-center justify-center border-t border-gray-100 text-gray-600 transition hover:bg-primary-50 hover:text-primary-600 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
               >
-                {text}
+                <Icon name="target" className="size-4" />
               </button>
-            ))}
-            <button type="button" onClick={fit} aria-label="Fit the graph" title="Fit the graph" className="flex size-9 items-center justify-center border-t border-gray-100 text-gray-600 hover:bg-gray-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5">
-              <Icon name="target" className="size-4" />
-            </button>
-          </div>
-          <p className="pointer-events-none absolute bottom-3 left-3 hidden rounded-full bg-white/80 px-3 py-1 text-xs text-gray-500 sm:block dark:bg-dark-secondary/80 dark:text-gray-400">
-            Drag to move · Ctrl + scroll to zoom · Click a node for its sources
-          </p>
-        </div>
-      </div>
+            </div>
 
-      <div className={`${card} custom-scrollbar p-5 lg:max-h-[700px] lg:overflow-y-auto`}>
-        <Details
-          node={sel ? byId.get(sel) ?? null : null}
-          nodes={nodes}
-          edges={edges}
-          similar={similar}
-          byId={byId}
-          neighbors={neighbors}
-          onSelect={(id) => select(id, true)}
-          onClear={() => setSelected(null)}
-          pinned={visiblesEpingles}
-          onClearPinned={() => setPinned(null)}
-        />
+            {/* Aide et niveau de zoom */}
+            <div className="pointer-events-none absolute bottom-3 left-3 hidden items-center gap-2 rounded-full border border-gray-200 bg-white/90 px-3 py-1.5 text-[11px] text-gray-500 shadow-sm backdrop-blur sm:flex dark:border-white/10 dark:bg-dark-secondary/90 dark:text-gray-400">
+              <span>Drag to move · Ctrl + scroll to zoom · Click a node for details</span>
+              <span className="tabular-nums text-gray-400">{Math.round(t.k * 100)}%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Détails : à côté du graphe quand la zone est assez large, sinon dessous */}
+        <div className={`${card} custom-scrollbar p-5 @4xl:max-h-[660px] @4xl:overflow-y-auto`}>
+          <div key={sel ?? (visiblesEpingles.length ? "pinned" : "overview")} className="swap-in">
+            <Details
+              node={sel ? byId.get(sel) ?? null : null}
+              nodes={nodes}
+              edges={edges}
+              similar={similar}
+              byId={byId}
+              neighbors={neighbors}
+              onSelect={(id) => select(id, true)}
+              onClear={() => setSelected(null)}
+              pinned={visiblesEpingles}
+              onClearPinned={() => setPinned(null)}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

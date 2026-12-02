@@ -118,7 +118,7 @@ export function AssistantView() {
           <Icon name="chat" className="size-6" />
         </span>
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-gray-800 dark:text-white/90">Research assistant</h1>
+          <h1 className="text-2xl font-semibold text-primary-600 dark:text-primary-300">Research assistant</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Ask a question about one of your sources. Answers quote the exact passage, with a citation you can jump to, and can be saved in the project&apos;s Research Twin.
           </p>

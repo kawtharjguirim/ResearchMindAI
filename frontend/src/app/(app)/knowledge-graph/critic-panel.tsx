@@ -49,7 +49,7 @@ function IssueCard({ issue, onDecide, onShow, lectureSeule }: { issue: CriticIss
   }
 
   return (
-    <li className="rounded-2xl border border-gray-100 p-4 dark:border-white/5">
+    <li className="fade-cell rounded-2xl border border-gray-100 p-4 transition duration-300 hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md dark:border-white/5 dark:hover:border-primary-500/40">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <Badge tone={tone}>{kindLabel}</Badge>

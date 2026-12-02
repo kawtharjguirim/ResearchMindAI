@@ -209,7 +209,7 @@ Documentation de l'API : http://localhost:8000/docs.
 | **Research assistant** | Choisir une source (une vidéo ou « Corpus arXiv (data_latex) ») et poser une question en français. La réponse cite les passages ; un clic ouvre la vidéo au bon moment ou l'article PDF. |
 | **Sources** | Importer une vidéo (`.mp4`, `.webm`, `.mkv`, `.mov`, `.m4v`) : elle est transcrite puis indexée. Un clic sur une vidéo prête ouvre le lecteur avec la transcription synchronisée. |
 | **Library** | Parcourir les 139 articles du corpus : recherche, filtres par domaine, tri, puis lecture du PDF. |
-| **Evaluation set** | Relire les 118 questions de test : valider, corriger ou rejeter chacune. |
+| **History** | Retrouver ses questions à l'assistant (avec leur texte et le statut de la réponse), ses sources, projets et actions d'équipe, du plus récent au plus ancien. Filtres par type, recherche et période. |
 | Research Twin, Knowledge Graph | Pas encore développés (« Coming soon »). |
 
 **Temps de réponse** : la première question sur le corpus après un redémarrage du backend prend environ 30 secondes (chargement des modèles), les suivantes quelques secondes de recherche plus la génération par Ollama.

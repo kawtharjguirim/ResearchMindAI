@@ -19,6 +19,7 @@ from app.api.routes.sources import get_accessible_source, require_video_dependen
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
 from app.models.question import QuestionLog
+from app.models.question_history import QuestionHistory
 from app.models.source import Source, SourceStatus, SourceType
 from app.schemas.source import AnswerCitation, AnswerRequest, AnswerResponse, Passage
 from app.services import papers
@@ -65,9 +66,13 @@ def _paper_to_response(question: str, r: dict) -> AnswerResponse:
     )
 
 
-def _journaliser_question(db: Session, user: CurrentUser, source_id: str, project_id: str | None) -> None:
-    """Garde une trace de chaque réponse obtenue, pour le tableau de bord de la personne."""
+def _journaliser_question(db: Session, user: CurrentUser, source_id: str, project_id: str | None,
+                          titre: str, question: str, statut: str) -> None:
+    """Garde une trace de chaque réponse obtenue : pour le tableau de bord (date, source) et pour
+    l'historique (texte de la question, titre de la source, statut de la réponse)."""
     db.add(QuestionLog(user_id=user.id, project_id=project_id, source_id=source_id))
+    db.add(QuestionHistory(user_id=user.id, project_id=project_id, source_id=source_id,
+                           source_title=titre[:300], question=question[:1000], status=statut))
     db.commit()
 
 
@@ -78,7 +83,7 @@ def answer(body: AnswerRequest, db: Session = Depends(get_db), user: CurrentUser
             reponse = _paper_to_response(body.question, papers.answer(body.question, body.source_id))
         except RagIndisponible as e:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
-        _journaliser_question(db, user, body.source_id, None)
+        _journaliser_question(db, user, body.source_id, None, f"Corpus arXiv · {body.source_id}", body.question, reponse.status)
         return reponse
 
     source = get_accessible_source(db, body.source_id, user)
@@ -90,5 +95,5 @@ def answer(body: AnswerRequest, db: Session = Depends(get_db), user: CurrentUser
         reponse = _video_to_response(source, pipeline.repondre(db, source, body.question))
     except OllamaIndisponible as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
-    _journaliser_question(db, user, source.id, source.project_id)
+    _journaliser_question(db, user, source.id, source.project_id, source.title, body.question, reponse.status)
     return reponse

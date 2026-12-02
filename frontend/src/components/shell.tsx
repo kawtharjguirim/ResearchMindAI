@@ -17,7 +17,7 @@ const NAV: [string, string, IconName][] = [
   ["/assistant", "Research assistant", "chat"],
   ["/sources", "Sources", "library"],
   ["/papers", "Library", "book"],
-  ["/evaluation", "Evaluation set", "check"],
+  ["/historique", "History", "clock"],
   ["/research-twin", "Research Twin", "layers"],
   ["/knowledge-graph", "Knowledge Graph", "network"],
   ["/billing", "Plan & billing", "shield"],
