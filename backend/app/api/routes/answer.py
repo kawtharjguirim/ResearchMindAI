@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.api.routes.sources import get_accessible_source, require_video_dependencies
 from app.core.auth import CurrentUser, get_current_user
 from app.db.session import get_db
+from app.models.question import QuestionLog
 from app.models.source import Source, SourceStatus, SourceType
 from app.schemas.source import AnswerCitation, AnswerRequest, AnswerResponse, Passage
 from app.services import papers
@@ -64,13 +65,21 @@ def _paper_to_response(question: str, r: dict) -> AnswerResponse:
     )
 
 
+def _journaliser_question(db: Session, user: CurrentUser, source_id: str, project_id: str | None) -> None:
+    """Garde une trace de chaque réponse obtenue, pour le tableau de bord de la personne."""
+    db.add(QuestionLog(user_id=user.id, project_id=project_id, source_id=source_id))
+    db.commit()
+
+
 @router.post("/answer", response_model=AnswerResponse)
 def answer(body: AnswerRequest, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     if papers.is_paper_id(body.source_id):
         try:
-            return _paper_to_response(body.question, papers.answer(body.question, body.source_id))
+            reponse = _paper_to_response(body.question, papers.answer(body.question, body.source_id))
         except RagIndisponible as e:
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+        _journaliser_question(db, user, body.source_id, None)
+        return reponse
 
     source = get_accessible_source(db, body.source_id, user)
     if source.status != SourceStatus.ready:
@@ -78,6 +87,8 @@ def answer(body: AnswerRequest, db: Session = Depends(get_db), user: CurrentUser
                             detail=f"Source is not ready (status: {source.status.value})")
     require_video_dependencies()
     try:
-        return _video_to_response(source, pipeline.repondre(db, source, body.question))
+        reponse = _video_to_response(source, pipeline.repondre(db, source, body.question))
     except OllamaIndisponible as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+    _journaliser_question(db, user, source.id, source.project_id)
+    return reponse
