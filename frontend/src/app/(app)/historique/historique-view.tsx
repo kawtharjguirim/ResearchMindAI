@@ -6,6 +6,7 @@ import { CountUp } from "@/components/animated-amount";
 import { Icon, type IconName } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Badge, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, type Tone } from "@/components/ui";
+import { api } from "@/lib/api";
 import { historiqueApi, type AnswerStatus, type HistoryItem, type HistoryRead, type HistoryType } from "@/lib/historique";
 import { videoApi } from "@/lib/video";
 
@@ -36,8 +37,9 @@ const FILTRES: [HistoryType | "all", string][] = [
 
 const PAR_PAGE = 60;
 
-// Actions sur une source de l'historique : épingler, renommer, supprimer.
-type ActionsSource = {
+// Actions d'une entrée de l'historique : épingler, modifier son titre, la supprimer ou la retirer.
+type ActionsEntree = {
+  deleteLabel: string; // « Delete » pour une source ou un projet, « Remove » pour une question ou une action
   onPin: () => void;
   onRename: (titre: string) => Promise<void>;
   onDelete: () => void;
@@ -125,7 +127,7 @@ function Chiffre({ icone, libelle, valeur, couleur, index }: { icone: IconName; 
 }
 
 // Une entrée de la chronologie : le type, l'heure, le contenu et, pour une source, ses actions.
-function Entree({ i, index, actions }: { i: HistoryItem; index: number; actions?: ActionsSource }) {
+function Entree({ i, index, actions }: { i: HistoryItem; index: number; actions?: ActionsEntree }) {
   const meta = TYPE_META[i.type];
   const date = new Date(i.when);
   const statut = i.status ? STATUS[i.status] : null;
@@ -249,7 +251,7 @@ function Entree({ i, index, actions }: { i: HistoryItem; index: number; actions?
                   className="inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-600 transition hover:border-error-200 hover:text-error-500 dark:border-white/10 dark:text-gray-300"
                 >
                   <Icon name="x" className="size-3.5" />
-                  Delete
+                  {actions.deleteLabel}
                 </button>
               </>
             )}
@@ -325,29 +327,46 @@ export function HistoriqueView() {
     }
   }
 
+  // Renommage : une source ou un projet change de titre à la source ; une question ou une action
+  // reçoit seulement un titre personnel dans l'historique.
   async function renommer(i: HistoryItem, titre: string) {
     try {
-      await videoApi.renameSource(i.ref, titre);
+      if (i.type === "source") await videoApi.renameSource(i.ref, titre);
+      else if (i.type === "project") await api.updateProject(i.ref, { title: titre });
+      else await historiqueApi.rename(i.id, titre);
       setData((d) => (d ? { ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, title: titre } : x)) } : d));
-      toast("Source renamed");
+      toast("Renamed");
     } catch (err) {
       toast((err as Error).message, false);
       throw err;
     }
   }
 
+  // Suppression : une source ou un projet est supprimé, avec ce qui lui est rattaché ; une question
+  // ou une action est seulement retirée de l'historique, l'objet d'origine reste en place.
   async function supprimer(i: HistoryItem) {
-    if (!window.confirm(`Delete "${i.title}" and its content?`)) return;
     try {
-      await videoApi.deleteSource(i.ref);
-      toast("Source deleted");
+      if (i.type === "source") {
+        if (!window.confirm(`Delete "${i.title}" and its content?`)) return;
+        await videoApi.deleteSource(i.ref);
+        toast("Source deleted");
+      } else if (i.type === "project") {
+        if (!window.confirm(`Delete the project "${i.title}" and everything attached to it? This cannot be undone.`)) return;
+        await api.deleteProject(i.ref);
+        toast("Project deleted");
+      } else {
+        if (!window.confirm("Remove this entry from your history? The original stays where it is.")) return;
+        await historiqueApi.hide(i.id);
+        toast("Removed from your history");
+      }
       load(); // on relit l'historique : les compteurs et la chronologie suivent
     } catch (err) {
       toast((err as Error).message, false);
     }
   }
 
-  const actionsPour = (i: HistoryItem): ActionsSource => ({
+  const actionsPour = (i: HistoryItem): ActionsEntree => ({
+    deleteLabel: i.type === "source" || i.type === "project" ? "Delete" : "Remove",
     onPin: () => basculerEpingle(i),
     onRename: (titre) => renommer(i, titre),
     onDelete: () => supprimer(i),
@@ -480,7 +499,7 @@ export function HistoriqueView() {
                   </h3>
                   <ol className="space-y-4">
                     {epinglees.map((i, n) => (
-                      <Entree key={i.id} i={i} index={n} actions={i.type === "source" ? actionsPour(i) : undefined} />
+                      <Entree key={i.id} i={i} index={n} actions={actionsPour(i)} />
                     ))}
                   </ol>
                 </div>
@@ -496,7 +515,7 @@ export function HistoriqueView() {
                   <span aria-hidden className="absolute bottom-2 left-[17px] top-10 w-px bg-gray-200 dark:bg-white/10" />
                   <ol className="space-y-4">
                     {groupe.items.map((i, n) => (
-                      <Entree key={i.id} i={i} index={n} actions={i.type === "source" ? actionsPour(i) : undefined} />
+                      <Entree key={i.id} i={i} index={n} actions={actionsPour(i)} />
                     ))}
                   </ol>
                 </div>

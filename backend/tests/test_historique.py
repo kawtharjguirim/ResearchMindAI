@@ -155,10 +155,11 @@ def test_epingler_une_source_la_marque_puis_la_desepingle(client):
     assert _entree_source(client)["pinned"] is False
 
 
-def test_epingler_refuse_la_source_d_une_autre_personne_et_les_autres_types(client):
+def test_epingler_refuse_l_objet_d_une_autre_personne_et_l_entree_inconnue(client):
     source_id = _source("u2", "Article d'une autre personne")
     assert client.put(f"{API}/me/history/pins/source-{source_id}", headers=entete(UTILISATEUR)).status_code == 404
-    assert client.put(f"{API}/me/history/pins/question-abc", headers=entete(UTILISATEUR)).status_code == 422
+    assert client.put(f"{API}/me/history/pins/question-abc", headers=entete(UTILISATEUR)).status_code == 404
+    assert client.put(f"{API}/me/history/pins/foo-abc", headers=entete(UTILISATEUR)).status_code == 422
 
 
 def test_renommer_une_source_change_son_titre_dans_l_historique(client):
@@ -180,3 +181,82 @@ def test_supprimer_une_source_la_retire_de_l_historique(client):
     assert client.delete(f"{API}/sources/{source_id}", headers=entete(UTILISATEUR)).status_code == 204
     body = client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()
     assert body["counts"]["source"] == 0 and body["items"] == []
+
+
+def _question(user_id: str, texte: str = "Une question") -> str:
+    with SessionLocal() as db:
+        question = QuestionHistory(user_id=user_id, source_id="s", source_title="Article", question=texte, status="repondu")
+        db.add(question)
+        db.commit()
+        return question.id
+
+
+def _action(user_id: str, resume: str) -> str:
+    with SessionLocal() as db:
+        action = ActivityEvent(project_id="p1", actor_id=user_id, action="item_created", summary=resume)
+        db.add(action)
+        db.commit()
+        return action.id
+
+
+def test_epingler_une_question_et_une_action_du_journal(client):
+    question_id = _question("u1")
+    action_id = _action("u1", "Élément ajouté")
+    assert client.put(f"{API}/me/history/pins/question-{question_id}", headers=entete(UTILISATEUR)).status_code == 204
+    assert client.put(f"{API}/me/history/pins/activity-{action_id}", headers=entete(UTILISATEUR)).status_code == 204
+    items = client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()["items"]
+    assert {i["ref"] for i in items if i["pinned"]} == {question_id, action_id}
+
+
+def test_epingler_refuse_une_entree_d_une_autre_personne(client):
+    question_id = _question("u2")
+    assert client.put(f"{API}/me/history/pins/question-{question_id}", headers=entete(UTILISATEUR)).status_code == 404
+
+
+def test_titre_personnel_d_une_question_sans_toucher_a_l_original(client):
+    question_id = _question("u1", "Quelle est la méthode ?")
+    r = client.patch(f"{API}/me/history/entries/question-{question_id}", json={"title": "  Ma note  "}, headers=entete(UTILISATEUR))
+    assert r.status_code == 204
+    assert client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()["items"][0]["title"] == "Ma note"
+    with SessionLocal() as db:
+        assert db.get(QuestionHistory, question_id).question == "Quelle est la méthode ?"
+
+
+def test_renommer_une_source_depuis_l_historique_est_refuse(client):
+    source_id = _source("u1", "Article")
+    r = client.patch(f"{API}/me/history/entries/source-{source_id}", json={"title": "Autre"}, headers=entete(UTILISATEUR))
+    assert r.status_code == 422
+
+
+def test_retirer_une_action_la_cache_sans_la_supprimer(client):
+    action_id = _action("u1", "Élément ajouté")
+    assert client.delete(f"{API}/me/history/entries/activity-{action_id}", headers=entete(UTILISATEUR)).status_code == 204
+    body = client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()
+    assert body["items"] == [] and body["counts"]["research"] == 0
+    with SessionLocal() as db:
+        assert db.get(ActivityEvent, action_id) is not None
+
+
+def test_retirer_une_question_de_l_historique(client):
+    question_id = _question("u1")
+    assert client.delete(f"{API}/me/history/entries/question-{question_id}", headers=entete(UTILISATEUR)).status_code == 204
+    assert client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()["counts"]["question"] == 0
+
+
+def test_retrait_refuse_pour_une_source(client):
+    source_id = _source("u1", "Article")
+    assert client.delete(f"{API}/me/history/entries/source-{source_id}", headers=entete(UTILISATEUR)).status_code == 422
+
+
+def test_renommer_et_supprimer_un_projet_depuis_son_objet(client):
+    with SessionLocal() as db:
+        projet = Project(user_id="u1", title="Projet", created_at=il_y_a(0))
+        db.add(projet)
+        db.commit()
+        projet_id = projet.id
+    r = client.patch(f"{API}/projects/{projet_id}", json={"title": "Projet renommé"}, headers=entete(UTILISATEUR))
+    assert r.status_code == 200
+    projets = [i for i in client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()["items"] if i["type"] == "project"]
+    assert projets[0]["title"] == "Projet renommé"
+    assert client.delete(f"{API}/projects/{projet_id}", headers=entete(UTILISATEUR)).status_code == 204
+    assert client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()["counts"]["project"] == 0
