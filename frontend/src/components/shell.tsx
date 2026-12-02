@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { Logo } from "./logo";
 import { NotificationsBell } from "./notifications-bell";
@@ -10,17 +10,19 @@ import { ThemeButton } from "./theme";
 import { PlanWidget } from "./plan-widget";
 import { getSupabase } from "@/lib/supabase/client";
 
+// Ordre du menu : Dashboard, My projects, Sources, Research assistant, Research Twin, Knowledge Graph,
+// History, Team, Plan & billing. Library, absente de cet ordre, reste accessible en dernier.
 const NAV: [string, string, IconName][] = [
   ["/dashboard", "Dashboard", "bar"],
   ["/projects", "My projects", "folder"],
-  ["/team", "Team", "users"],
-  ["/assistant", "Research assistant", "chat"],
   ["/sources", "Sources", "library"],
-  ["/papers", "Library", "book"],
-  ["/historique", "History", "clock"],
+  ["/assistant", "Research assistant", "chat"],
   ["/research-twin", "Research Twin", "layers"],
   ["/knowledge-graph", "Knowledge Graph", "network"],
+  ["/historique", "History", "clock"],
+  ["/team", "Team", "users"],
   ["/billing", "Plan & billing", "shield"],
+  ["/papers", "Library", "book"],
 ];
 
 export type ShellUser = { email: string | null; name: string | null };
@@ -37,6 +39,21 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [pathname]);
+
+  // Pastille qui glisse vers l'entrée active : sa position est mesurée sur le lien correspondant.
+  const liens = useRef<Partial<Record<string, HTMLAnchorElement | null>>>({});
+  const [indicateur, setIndicateur] = useState<{ top: number; height: number } | null>(null);
+
+  useEffect(() => {
+    function mesure() {
+      const actif = NAV.find(([href]) => pathname === href || pathname.startsWith(`${href}/`))?.[0];
+      const el = actif ? liens.current[actif] : null;
+      setIndicateur(el ? { top: el.offsetTop, height: el.offsetHeight } : null);
+    }
+    mesure();
+    window.addEventListener("resize", mesure);
+    return () => window.removeEventListener("resize", mesure);
+  }, [pathname]);
 
   async function signOut() {
     await getSupabase().auth.signOut();
@@ -75,23 +92,41 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
         >
           <div className="custom-scrollbar flex flex-1 flex-col justify-between overflow-y-auto">
             <div className="px-4 py-6">
-              <h2 className="px-2 text-xs font-medium tracking-wider text-gray-400">My workspace</h2>
-              <nav className="mt-3 space-y-1" aria-label="Main navigation">
-                {NAV.map(([href, label, icon]) => {
+              <h2 className="fade-cell px-2 text-xs font-medium tracking-wider text-gray-400">My workspace</h2>
+              <nav className="relative mt-3 flex flex-col gap-1" aria-label="Main navigation">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 rounded-full bg-gray-100 shadow-sm transition-all duration-300 ease-out dark:bg-white/10"
+                  style={{ top: indicateur?.top ?? 0, height: indicateur?.height ?? 0, opacity: indicateur ? 1 : 0 }}
+                />
+                {NAV.map(([href, label, icon], i) => {
                   const on = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <Link
                       key={href}
+                      ref={(el) => {
+                        liens.current[href] = el;
+                      }}
                       href={href}
                       aria-current={on ? "page" : undefined}
-                      className={`flex h-11 items-center gap-3 rounded-full px-4 text-sm font-medium transition ${
+                      className={`group fade-cell relative z-10 flex h-11 items-center gap-3 rounded-full px-4 text-sm font-medium transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary-300/40 motion-reduce:transition-none ${
                         on
-                          ? "bg-gray-100 text-gray-800 dark:bg-white/5 dark:text-white/90"
-                          : "text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white/90"
+                          ? "text-gray-800 dark:text-white/90"
+                          : "text-gray-500 hover:translate-x-1 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white/90"
                       }`}
+                      style={{ animationDelay: `${i * 50}ms` }}
                     >
-                      <Icon name={icon} className={`size-5${on ? " text-primary-500" : ""}`} />
-                      {label}
+                      <Icon
+                        name={icon}
+                        className={`size-5 shrink-0 transition-transform duration-300 ease-out group-hover:-rotate-6 group-hover:scale-110 ${on ? "text-primary-500" : ""}`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      {on && (
+                        <span aria-hidden className="relative flex size-2 shrink-0">
+                          <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-400 opacity-60" />
+                          <span className="relative inline-flex size-2 rounded-full bg-primary-500" />
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
