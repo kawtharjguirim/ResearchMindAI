@@ -1,5 +1,5 @@
 """
-Tableau de bord de la personne connectée : son activité par jour, par semaine, par mois et par année.
+Tableau de bord de la personne connectée : son activité par jour, par semaine et par année.
 
 Une action compte pour la personne qui l'a faite :
 - project : projet créé ;
@@ -7,6 +7,11 @@ Une action compte pour la personne qui l'a faite :
 - question : question posée à l'assistant ;
 - team : membre invité ou invitation (équipe) ;
 - research : autre action du journal (Research Twin, graphe, propositions, extraction).
+
+Trois vues :
+- day  : les 30 derniers jours, un jour par barre ;
+- week : les 12 dernières semaines, une semaine par barre ;
+- year : les 12 mois de l'année choisie, comparée à l'année précédente.
 
 Les jours sont comptés dans le fuseau horaire du navigateur : le client envoie son décalage en minutes.
 """
@@ -24,9 +29,9 @@ from app.models.source import Source, SourceStatus
 TYPES = ("project", "source", "question", "team", "research")
 DAYS_SHOWN = 30
 WEEKS_SHOWN = 12
-# Plages du graphique : nombre de barres, et durée couverte (pour comparer à la période précédente).
-BARS = {"7d": 7, "30d": 30, "3m": 13, "6m": 26, "1y": 12}
-SPAN_DAYS = {"7d": 7, "30d": 30, "3m": 91, "6m": 182, "1y": 365}
+# Nombre de barres de chaque vue, et durée de la période comparée (en jours).
+BARS = {"day": 30, "week": 12, "year": 12}
+SPAN_DAYS = {"day": 30, "week": 84}
 # Ces actions du journal sont déjà comptées par les sources elles-mêmes : on ne les compte pas deux fois.
 NOT_COUNTED_TWICE = {"source_added", "source_deleted"}
 
@@ -76,8 +81,8 @@ def _trend(current: int, previous: int) -> dict:
     return {"current": current, "previous": previous, "change": change}
 
 
-def build(db: Session, user_id: str, year: int | None, offset_min: int, range_key: str = "30d") -> dict:
-    """Le tableau de bord complet, pour la plage et l'année choisies."""
+def build(db: Session, user_id: str, year: int | None, offset_min: int, range_key: str = "day") -> dict:
+    """Le tableau de bord complet, pour la vue (jour, semaine ou année) et l'année choisies."""
     today = _local(datetime.now(timezone.utc), offset_min).date()
     events = _events(db, user_id, offset_min)
 
@@ -104,31 +109,29 @@ def build(db: Session, user_id: str, year: int | None, offset_min: int, range_ke
         for y in range(min(first_year, today.year), today.year + 1)
     ]
 
-    # Plage du graphique : jours, semaines ou mois glissants jusqu'à aujourd'hui.
-    series = []
-    if range_key in ("7d", "30d"):
-        series = [bucket(today - timedelta(days=i), today - timedelta(days=i - 1)) for i in range(BARS[range_key] - 1, -1, -1)]
-    elif range_key in ("3m", "6m"):
-        monday = today - timedelta(days=today.weekday())
-        series = [bucket(monday - timedelta(weeks=i), monday - timedelta(weeks=i - 1)) for i in range(BARS[range_key] - 1, -1, -1)]
+    # Barres du graphique et période comparée.
+    monday = today - timedelta(days=today.weekday())
+    if range_key == "year":
+        series = [bucket(date(selected, m, 1), date(selected + (m == 12), m % 12 + 1, 1)) for m in range(1, 13)]
+        cur_start, cur_end = date(selected, 1, 1), date(selected + 1, 1, 1)
+        prev_start, prev_end = date(selected - 1, 1, 1), date(selected, 1, 1)
+    elif range_key == "week":
+        series = [bucket(monday - timedelta(weeks=i), monday - timedelta(weeks=i - 1)) for i in range(BARS["week"] - 1, -1, -1)]
+        span = SPAN_DAYS["week"]
+        cur_start, cur_end = today - timedelta(days=span - 1), today + timedelta(days=1)
+        prev_start, prev_end = cur_start - timedelta(days=span), cur_start
     else:
-        for i in range(BARS["1y"] - 1, -1, -1):
-            index = today.year * 12 + (today.month - 1) - i
-            start = date(index // 12, index % 12 + 1, 1)
-            next_index = index + 1
-            end = date(next_index // 12, next_index % 12 + 1, 1)
-            series.append(bucket(start, end))
+        series = [bucket(today - timedelta(days=i), today - timedelta(days=i - 1)) for i in range(BARS["day"] - 1, -1, -1)]
+        span = SPAN_DAYS["day"]
+        cur_start, cur_end = today - timedelta(days=span - 1), today + timedelta(days=1)
+        prev_start, prev_end = cur_start - timedelta(days=span), cur_start
 
-    # Tendances : la plage choisie comparée à la plage de même durée juste avant.
-    span = SPAN_DAYS.get(range_key, 30)
-    window_start = today - timedelta(days=span - 1)
-    current = between(window_start, today + timedelta(days=1))
-    previous = between(window_start - timedelta(days=span), window_start)
+    current = between(cur_start, cur_end)
+    previous = between(prev_start, prev_end)
     trends = {t: _trend(current.get(t, 0), previous.get(t, 0)) for t in TYPES}
     trends["all"] = _trend(sum(current.values()), sum(previous.values()))
 
     days = [bucket(today - timedelta(days=i), today - timedelta(days=i - 1)) for i in range(DAYS_SHOWN - 1, -1, -1)]
-    monday = today - timedelta(days=today.weekday())
     weeks = [bucket(monday - timedelta(weeks=i), monday - timedelta(weeks=i - 1)) for i in range(WEEKS_SHOWN - 1, -1, -1)]
     months = [bucket(date(selected, m, 1), date(selected + (m == 12), m % 12 + 1, 1)) for m in range(1, 13)]
 

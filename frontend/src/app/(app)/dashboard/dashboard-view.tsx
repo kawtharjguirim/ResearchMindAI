@@ -1,6 +1,7 @@
 "use client";
 
-// Personal dashboard: a welcome, key figures with trends, activity over time, projects, insights and actions.
+// Personal dashboard: a welcome, key figures with trends, activity by day, week or year, projects,
+// calendar, insights and quick actions. Every row of cards shares the same height, so no space is left empty.
 import { useCallback, useEffect, useState } from "react";
 import { CountUp } from "@/components/animated-amount";
 import { type IconName } from "@/components/icons";
@@ -18,8 +19,8 @@ import {
   Legend,
   ProjectsPanel,
   QuickActions,
-  RangeSwitch,
   Timeline,
+  ViewSwitch,
   YearPills,
   dayOf,
 } from "./dashboard-widgets";
@@ -40,7 +41,7 @@ function sumTypes(list: Bucket[]): Record<ActivityType, number> {
 
 export function DashboardView() {
   const [data, setData] = useState<Dashboard | null>(null);
-  const [range, setRange] = useState<Range>("30d");
+  const [range, setRange] = useState<Range>("day");
   const [year, setYear] = useState<number | undefined>(undefined);
   const [hidden, setHidden] = useState<ActivityType[]>([]);
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -87,12 +88,18 @@ export function DashboardView() {
     );
   }
 
-  const words = RANGES.find((r) => r.key === data.range)?.words ?? "period";
+  const info = RANGES.find((r) => r.key === data.range) ?? RANGES[0];
   const active = TYPES.filter((t) => !hidden.includes(t));
   const periodTotals = sumTypes(data.series);
   const bestDay = data.best_day
     ? dayOf(data.best_day.date).toLocaleDateString(undefined, { day: "numeric", month: "short" })
     : null;
+  const subtitle =
+    data.range === "year"
+      ? `Months of ${data.year}, compared with ${data.year - 1}`
+      : data.range === "week"
+        ? "The last 12 weeks, compared with the 12 weeks before"
+        : "The last 30 days, compared with the 30 days before";
 
   return (
     <div className="mx-auto max-w-[1200px] px-5 py-8 sm:px-8">
@@ -103,9 +110,9 @@ export function DashboardView() {
         <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Your research, your progress and your activity in one place.</p>
       </div>
 
-      {/* Welcome and getting started */}
+      {/* Welcome and getting started: same height */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Hero name={name} lastActivity={data.last_activity} />
+        <Hero name={name} lastActivity={data.last_activity} totals={data.totals} />
         <Checklist totals={data.totals} />
       </div>
 
@@ -118,34 +125,36 @@ export function DashboardView() {
             label={k.label}
             value={data.totals[k.type]}
             trend={data.trends[k.type]}
-            caption={`${data.trends[k.type].current} in the last ${words}`}
+            caption={data.range === "year" ? `${data.trends[k.type].current} in ${data.year}` : `${data.trends[k.type].current} in the last ${info.words}`}
             color={k.color}
             index={i}
           />
         ))}
       </div>
 
-      {/* Activity over time, and the breakdown */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <section className={`${card} p-6 lg:col-span-2`}>
+      {/* Activity by day, week or year, and the breakdown: the chart takes the height of the right column */}
+      <div className="mt-6 grid items-stretch gap-6 lg:grid-cols-3">
+        <section className={`${card} flex flex-col p-6 lg:col-span-2`}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Activity</h2>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Actions over the last {words}</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
             </div>
-            <RangeSwitch value={data.range} onChange={setRange} />
+            <ViewSwitch value={data.range} onChange={setRange} />
           </div>
           <div className="mt-5">
             <Legend hidden={hidden} onToggle={(t, on) => setHidden((h) => (on ? [...h, t] : h.filter((x) => x !== t)))} />
           </div>
-          <ActivityChart series={data.series} range={data.range} hidden={hidden} />
+          <div className="mt-6 flex flex-1 flex-col">
+            <ActivityChart series={data.series} unit={info.unit} hidden={hidden} />
+          </div>
         </section>
 
-        <div className="grid content-start gap-6">
-          <section className={`${card} p-6`}>
+        <div className="flex flex-col gap-6">
+          <section className={`${card} flex flex-1 flex-col p-6`}>
             <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Breakdown</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Where your actions went</p>
-            <div className="mt-5">
+            <p className="text-sm text-gray-500 dark:text-gray-400">Where your actions went in this view</p>
+            <div className="mt-5 flex flex-1">
               <Breakdown totals={periodTotals} active={active} />
             </div>
           </section>
@@ -175,20 +184,20 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Projects and the recent timeline */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      {/* Projects and the recent timeline: same height */}
+      <div className="mt-6 grid items-stretch gap-6 lg:grid-cols-3">
+        <div className="flex lg:col-span-2">
           <ProjectsPanel projects={projects} />
         </div>
-        <section className={`${card} p-6`}>
+        <section className={`${card} flex flex-col p-6`}>
           <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Recent activity</h2>
-          <Timeline recent={data.recent} />
+          <Timeline recent={data.recent.slice(0, 5)} />
         </section>
       </div>
 
-      {/* Calendar of the chosen year, and insights */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <section className={`${card} p-6 lg:col-span-2`}>
+      {/* Calendar of the chosen year, and insights: same height */}
+      <div className="mt-6 grid items-stretch gap-6 lg:grid-cols-3">
+        <section className={`${card} flex flex-col p-6 lg:col-span-2`}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Calendar {data.year}</h2>
@@ -196,9 +205,11 @@ export function DashboardView() {
             </div>
             <YearPills years={data.years} current={data.year} onPick={setYear} />
           </div>
-          <Heatmap key={data.year} year={data.year} cells={data.heatmap} />
+          <div className="flex flex-1 flex-col justify-center">
+            <Heatmap key={data.year} year={data.year} cells={data.heatmap} />
+          </div>
         </section>
-        <section className={`${card} p-6`}>
+        <section className={`${card} flex flex-col p-6`}>
           <h2 className="text-lg font-semibold text-gray-800 dark:text-white/90">Insights</h2>
           <Insights data={data} />
         </section>

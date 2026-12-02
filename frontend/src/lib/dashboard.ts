@@ -2,15 +2,14 @@ import type { IconName } from "@/components/icons";
 import { request } from "./api";
 
 export type ActivityType = "project" | "source" | "question" | "team" | "research";
-export type Range = "7d" | "30d" | "3m" | "6m" | "1y";
+// The three views of the activity chart: day, week and year.
+export type Range = "day" | "week" | "year";
 
-// Time ranges of the chart: label, length in words, and the unit of one bar.
+// Label, period compared with the previous one (in words), and the unit of one bar.
 export const RANGES: { key: Range; label: string; words: string; unit: "day" | "week" | "month" }[] = [
-  { key: "7d", label: "7D", words: "7 days", unit: "day" },
-  { key: "30d", label: "30D", words: "30 days", unit: "day" },
-  { key: "3m", label: "3M", words: "3 months", unit: "week" },
-  { key: "6m", label: "6M", words: "6 months", unit: "week" },
-  { key: "1y", label: "1Y", words: "year", unit: "month" },
+  { key: "day", label: "Day", words: "30 days", unit: "day" },
+  { key: "week", label: "Week", words: "12 weeks", unit: "week" },
+  { key: "year", label: "Year", words: "year", unit: "month" },
 ];
 
 export const TYPES: ActivityType[] = ["project", "source", "question", "team", "research"];

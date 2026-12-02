@@ -98,7 +98,7 @@ def test_chiffres_de_la_page_projets(client):
 
 
 def test_chaque_plage_donne_son_nombre_de_barres(client):
-    attendu = {"7d": 7, "30d": 30, "3m": 13, "6m": 26, "1y": 12}
+    attendu = {"day": 30, "week": 12, "year": 12}
     for plage, nombre in attendu.items():
         body = client.get(f"{API}/me/dashboard?range={plage}", headers=entete(UTILISATEUR)).json()
         assert body["range"] == plage and len(body["series"]) == nombre, plage
@@ -106,16 +106,16 @@ def test_chaque_plage_donne_son_nombre_de_barres(client):
 
 def test_tendance_compare_a_la_periode_precedente(client):
     remplir()
-    body = client.get(f"{API}/me/dashboard?range=7d", headers=entete(UTILISATEUR)).json()
+    body = client.get(f"{API}/me/dashboard?range=day", headers=entete(UTILISATEUR)).json()
     tous = body["trends"]["all"]
-    # Les 6 actions sont dans les 7 derniers jours ; la semaine d'avant est vide : +100 %.
+    # Les 6 actions sont dans les 30 derniers jours ; la période d'avant est vide : +100 %.
     assert tous["current"] == 6 and tous["previous"] == 0 and tous["change"] == 100
     assert body["trends"]["question"]["current"] == 3
     assert body["last_activity"] is not None
 
 
 def test_sans_activite_pas_de_tendance_ni_de_derniere_action(client):
-    body = client.get(f"{API}/me/dashboard?range=30d", headers=entete(UTILISATEUR)).json()
+    body = client.get(f"{API}/me/dashboard?range=day", headers=entete(UTILISATEUR)).json()
     assert body["trends"]["all"] == {"current": 0, "previous": 0, "change": 0}
     assert body["last_activity"] is None
     assert all(b["total"] == 0 for b in body["series"])
@@ -124,3 +124,10 @@ def test_sans_activite_pas_de_tendance_ni_de_derniere_action(client):
 def test_plage_invalide_est_refusee(client):
     r = client.get(f"{API}/me/dashboard?range=2y", headers=entete(UTILISATEUR))
     assert r.status_code == 422
+
+
+def test_vue_annee_compare_a_l_annee_precedente(client):
+    body = client.get(f"{API}/me/dashboard?range=year&year=2020", headers=entete(UTILISATEUR)).json()
+    assert body["range"] == "year" and body["year"] == 2020
+    assert len(body["series"]) == 12 and body["series"][0]["start"] == "2020-01-01"
+    assert body["trends"]["all"] == {"current": 0, "previous": 0, "change": 0}

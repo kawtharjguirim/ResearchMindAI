@@ -30,7 +30,7 @@ class Recent(BaseModel):
 
 
 class DashboardRead(BaseModel):
-    range: str  # 7d, 30d, 3m, 6m ou 1y
+    range: str  # day, week ou year
     year: int
     years: list[YearTotal]
     series: list[Bucket]  # barres du graphique, selon la plage
