@@ -79,9 +79,9 @@ function Toggle({ on, color, label, count, onClick }: { on: boolean; color: stri
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${on ? "border-gray-300 text-gray-800 dark:border-white/20 dark:text-white/90" : "border-gray-100 text-gray-400 line-through dark:border-white/5"}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-200 hover:-translate-y-0.5 ${on ? "border-gray-300 text-gray-800 dark:border-white/20 dark:text-white/90" : "border-gray-100 text-gray-400 line-through dark:border-white/5"}`}
     >
-      <span className="size-2 rounded-full" style={{ background: color }} />
+      <span className={`size-2 rounded-full transition-transform duration-300 ${on ? "scale-100" : "scale-50 opacity-40"}`} style={{ background: color }} />
       {label}
       <span className="text-gray-400">{count}</span>
     </button>
@@ -309,7 +309,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
             />
             <Icon name="search" className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
             {query.trim() && (
-              <ul className="absolute z-10 mt-1 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white py-1 shadow-theme-md dark:border-white/10 dark:bg-dark-secondary">
+              <ul className="fade-cell absolute z-10 mt-1 w-full overflow-hidden rounded-2xl border border-gray-100 bg-white py-1 shadow-theme-md dark:border-white/10 dark:bg-dark-secondary">
                 {resultats.length === 0 ? (
                   <li className="px-4 py-2 text-sm text-gray-500">No match</li>
                 ) : (
@@ -391,7 +391,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
                       x2={b.x}
                       y2={b.y}
                       stroke={actif ? "#7A5AF8" : undefined}
-                      className={actif ? "" : "stroke-gray-300 dark:stroke-white/15"}
+                      className={`transition-all duration-300 ${actif ? "" : "stroke-gray-300 dark:stroke-white/15"}`}
                       strokeWidth={(actif ? 2 : 1) * (1 + 0.5 * Math.log2(e.evidences.length))}
                       strokeOpacity={focus && !actif ? 0.25 : 1}
                       vectorEffect="non-scaling-stroke"
@@ -407,7 +407,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
                       key={n.id}
                       transform={`translate(${p.x} ${p.y})`}
                       opacity={estompe ? 0.2 : 1}
-                      className="cursor-pointer"
+                      className="cursor-pointer transition-opacity duration-300"
                       onPointerDown={(e) => onNodeDown(e, n.id)}
                       onPointerEnter={() => setHovered(n.id)}
                       onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
@@ -468,6 +468,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
       </div>
 
       <div className={`${card} custom-scrollbar p-5 lg:max-h-[700px] lg:overflow-y-auto`}>
+        <div key={sel ?? (visiblesEpingles.length ? "pinned" : "overview")} className="swap-in">
         <Details
           node={sel ? byId.get(sel) ?? null : null}
           nodes={nodes}
@@ -480,6 +481,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
           pinned={visiblesEpingles}
           onClearPinned={() => setPinned(null)}
         />
+        </div>
       </div>
     </div>
   );

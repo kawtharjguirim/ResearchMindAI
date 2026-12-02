@@ -65,7 +65,7 @@ function Item({ item, onShow }: { item: ReasonItem; onShow: (ids: string[]) => v
   const [open, setOpen] = useState(false);
   const [premier, ...autres] = item.links;
   return (
-    <li className="rounded-2xl border border-gray-100 p-4 dark:border-white/5">
+    <li className="rounded-2xl border border-gray-100 p-4 transition duration-300 hover:-translate-y-0.5 hover:border-primary-200 hover:shadow-md dark:border-white/5 dark:hover:border-primary-500/40">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="break-words text-sm font-medium text-gray-800 dark:text-white/90">{item.label}</p>
@@ -217,7 +217,7 @@ export function ReasoningPanel({
       </div>
 
       {turns.map((t, i) => (
-        <div key={turns.length - i} className={`${card} p-5`}>
+        <div key={turns.length - i} className={`${card} fade-cell p-5`}>
           <div className="flex items-start gap-2">
             <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500 dark:bg-white/10 dark:text-gray-400">
               <Icon name="chat" className="size-3.5" />
@@ -227,7 +227,7 @@ export function ReasoningPanel({
           <div className="mt-3 pl-8">
             {t.busy && (
               <p className="inline-flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                <Icon name="refresh" className="size-3.5 animate-spin" />
+                <span className="typing-dots text-primary-500"><i /><i /><i /></span>
                 The Reasoning Agent is exploring your graph…
               </p>
             )}
