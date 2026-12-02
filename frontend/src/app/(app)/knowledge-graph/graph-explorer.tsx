@@ -339,7 +339,7 @@ export function GraphExplorer({ view, spotlight = null }: { view: GraphView; spo
         </div>
 
         {/* Zone de dessin */}
-        <div ref={boxRef} className="relative mt-4 h-[460px] overflow-hidden rounded-2xl border border-gray-100 bg-gray-50/60 sm:h-[600px] dark:border-white/5 dark:bg-white/[0.02]">
+        <div ref={boxRef} className="relative mt-4 h-[460px] overflow-hidden rounded-2xl border border-gray-100 bg-white bg-[radial-gradient(rgba(102,112,133,0.22)_1px,transparent_1px)] [background-size:18px_18px] sm:h-[600px] dark:border-white/5 dark:bg-dark-secondary dark:bg-[radial-gradient(rgba(255,255,255,0.07)_1px,transparent_1px)]">
           {nodes.length === 0 ? (
             <p className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-500 dark:text-gray-400">No node matches these filters.</p>
           ) : (
