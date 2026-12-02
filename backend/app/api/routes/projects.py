@@ -8,6 +8,7 @@ from app.models.collaboration import ProjectMember
 from app.models.project import Project
 from app.schemas.project import DashboardStats, ProjectCreate, ProjectRead, ProjectUpdate
 from app.services import collaboration as service
+from app.services import dashboard
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -45,8 +46,13 @@ def list_projects(db: Session = Depends(get_db), user: CurrentUser = Depends(get
 @router.get("/stats", response_model=DashboardStats)
 def project_stats(db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
     count = len(service.projets_accessibles(db, user))
-    # Sources, questions and suggestions arrive with their own modules.
-    return DashboardStats(active_projects=count, indexed_sources=0, questions_asked=0, pending_suggestions=0)
+    chiffres = dashboard.counts(db, user.id)
+    return DashboardStats(
+        active_projects=count,
+        indexed_sources=chiffres["indexed_sources"],
+        questions_asked=chiffres["questions_asked"],
+        pending_suggestions=0,  # les propositions du Research Twin ne sont pas encore comptées ici
+    )
 
 
 @router.post("", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)

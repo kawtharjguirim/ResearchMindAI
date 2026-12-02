@@ -11,6 +11,7 @@ import { PlanWidget } from "./plan-widget";
 import { getSupabase } from "@/lib/supabase/client";
 
 const NAV: [string, string, IconName][] = [
+  ["/dashboard", "Dashboard", "bar"],
   ["/projects", "My projects", "folder"],
   ["/team", "Team", "users"],
   ["/assistant", "Research assistant", "chat"],
