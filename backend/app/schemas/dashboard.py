@@ -17,6 +17,12 @@ class YearTotal(BaseModel):
     total: int
 
 
+class Trend(BaseModel):
+    current: int  # actions sur la plage choisie
+    previous: int  # actions sur la plage de même durée juste avant
+    change: int  # évolution en pourcentage
+
+
 class Recent(BaseModel):
     type: str
     label: str
@@ -24,8 +30,12 @@ class Recent(BaseModel):
 
 
 class DashboardRead(BaseModel):
+    range: str  # 7d, 30d, 3m, 6m ou 1y
     year: int
     years: list[YearTotal]
+    series: list[Bucket]  # barres du graphique, selon la plage
+    trends: dict[str, Trend]  # par type, plus « all »
+    last_activity: str | None  # date de la dernière action, ISO 8601
     totals: dict[str, int]  # depuis le début, par type, plus « all »
     year_totals: dict[str, int]  # pour l'année choisie
     days: list[Bucket]  # 30 derniers jours

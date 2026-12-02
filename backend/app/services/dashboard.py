@@ -1,5 +1,5 @@
 """
-Tableau de bord de la personne connectée : son activité par jour, par semaine et par année.
+Tableau de bord de la personne connectée : son activité par jour, par semaine, par mois et par année.
 
 Une action compte pour la personne qui l'a faite :
 - project : projet créé ;
@@ -24,6 +24,9 @@ from app.models.source import Source, SourceStatus
 TYPES = ("project", "source", "question", "team", "research")
 DAYS_SHOWN = 30
 WEEKS_SHOWN = 12
+# Plages du graphique : nombre de barres, et durée couverte (pour comparer à la période précédente).
+BARS = {"7d": 7, "30d": 30, "3m": 13, "6m": 26, "1y": 12}
+SPAN_DAYS = {"7d": 7, "30d": 30, "3m": 91, "6m": 182, "1y": 365}
 # Ces actions du journal sont déjà comptées par les sources elles-mêmes : on ne les compte pas deux fois.
 NOT_COUNTED_TWICE = {"source_added", "source_deleted"}
 
@@ -64,8 +67,17 @@ def counts(db: Session, user_id: str) -> dict:
     return {"indexed_sources": ready, "questions_asked": questions}
 
 
-def build(db: Session, user_id: str, year: int | None, offset_min: int) -> dict:
-    """Le tableau de bord complet : jours, semaines, mois et année choisie, série de jours, série, récents."""
+def _trend(current: int, previous: int) -> dict:
+    """Évolution entre la période précédente et la période choisie, en pourcentage."""
+    if previous == 0:
+        change = 100 if current > 0 else 0
+    else:
+        change = round((current - previous) / previous * 100)
+    return {"current": current, "previous": previous, "change": change}
+
+
+def build(db: Session, user_id: str, year: int | None, offset_min: int, range_key: str = "30d") -> dict:
+    """Le tableau de bord complet, pour la plage et l'année choisies."""
     today = _local(datetime.now(timezone.utc), offset_min).date()
     events = _events(db, user_id, offset_min)
 
@@ -92,13 +104,33 @@ def build(db: Session, user_id: str, year: int | None, offset_min: int) -> dict:
         for y in range(min(first_year, today.year), today.year + 1)
     ]
 
+    # Plage du graphique : jours, semaines ou mois glissants jusqu'à aujourd'hui.
+    series = []
+    if range_key in ("7d", "30d"):
+        series = [bucket(today - timedelta(days=i), today - timedelta(days=i - 1)) for i in range(BARS[range_key] - 1, -1, -1)]
+    elif range_key in ("3m", "6m"):
+        monday = today - timedelta(days=today.weekday())
+        series = [bucket(monday - timedelta(weeks=i), monday - timedelta(weeks=i - 1)) for i in range(BARS[range_key] - 1, -1, -1)]
+    else:
+        for i in range(BARS["1y"] - 1, -1, -1):
+            index = today.year * 12 + (today.month - 1) - i
+            start = date(index // 12, index % 12 + 1, 1)
+            next_index = index + 1
+            end = date(next_index // 12, next_index % 12 + 1, 1)
+            series.append(bucket(start, end))
+
+    # Tendances : la plage choisie comparée à la plage de même durée juste avant.
+    span = SPAN_DAYS.get(range_key, 30)
+    window_start = today - timedelta(days=span - 1)
+    current = between(window_start, today + timedelta(days=1))
+    previous = between(window_start - timedelta(days=span), window_start)
+    trends = {t: _trend(current.get(t, 0), previous.get(t, 0)) for t in TYPES}
+    trends["all"] = _trend(sum(current.values()), sum(previous.values()))
+
     days = [bucket(today - timedelta(days=i), today - timedelta(days=i - 1)) for i in range(DAYS_SHOWN - 1, -1, -1)]
     monday = today - timedelta(days=today.weekday())
     weeks = [bucket(monday - timedelta(weeks=i), monday - timedelta(weeks=i - 1)) for i in range(WEEKS_SHOWN - 1, -1, -1)]
-    months = [
-        bucket(date(selected, m, 1), date(selected + (m == 12), m % 12 + 1, 1))
-        for m in range(1, 13)
-    ]
+    months = [bucket(date(selected, m, 1), date(selected + (m == 12), m % 12 + 1, 1)) for m in range(1, 13)]
 
     heatmap = []
     d = date(selected, 1, 1)
@@ -116,14 +148,16 @@ def build(db: Session, user_id: str, year: int | None, offset_min: int) -> dict:
         d -= timedelta(days=1)
 
     best = max(heatmap, key=lambda h: h["total"], default=None)
-    recent = [
-        {"type": e["type"], "label": e["label"], "when": e["when"].isoformat()}
-        for e in sorted(events, key=lambda e: e["when"], reverse=True)[:12]
-    ]
+    ordered = sorted(events, key=lambda e: e["when"], reverse=True)
+    recent = [{"type": e["type"], "label": e["label"], "when": e["when"].isoformat()} for e in ordered[:12]]
 
     return {
+        "range": range_key,
         "year": selected,
         "years": years,
+        "series": series,
+        "trends": trends,
+        "last_activity": ordered[0]["when"].isoformat() if ordered else None,
         "totals": {**{t: all_c.get(t, 0) for t in TYPES}, "all": len(events)},
         "year_totals": {**{t: year_c.get(t, 0) for t in TYPES}, "all": sum(year_c.values())},
         "days": days,
