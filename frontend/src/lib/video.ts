@@ -67,6 +67,7 @@ export const videoApi = {
   listSources: () => request<Source[]>("/sources"),
   getSource: (id: string) => request<Source>(`/sources/${id}`),
   deleteSource: (id: string) => request<void>(`/sources/${id}`, { method: "DELETE" }),
+  renameSource: (id: string, title: string) => request<Source>(`/sources/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   playLink: (id: string) => request<PlayLink>(`/sources/${id}/play-link`),
   getTranscript: (id: string) => request<TranscriptChunk[]>(`/sources/${id}/transcript`),
   // The video bytes are the request body (no multipart form): metadata goes in the query string.

@@ -25,7 +25,7 @@ from app.core.config import Settings, get_settings
 from app.core.media_token import sign_play_token, verify_play_token
 from app.db.session import get_db
 from app.models.source import Chunk, Source, SourceStatus, SourceType
-from app.schemas.source import PlayLink, SourceRead, TranscriptChunk, UrlSourceCreate
+from app.schemas.source import PlayLink, SourceRead, SourceTitleUpdate, TranscriptChunk, UrlSourceCreate
 from app.services import activity, collaboration, notifications, papers
 from app.services.video import pipeline
 from app.services.video.config import EXT_VIDEO, TAILLE_MAX_VIDEO, VIDEOS_DIR
@@ -273,6 +273,18 @@ def delete_source(source_id: str, db: Session = Depends(get_db), user: CurrentUs
     if path is not None:
         path.unlink(missing_ok=True)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/{source_id}", response_model=SourceRead)
+def rename_source(source_id: str, body: SourceTitleUpdate, db: Session = Depends(get_db), user: CurrentUser = Depends(get_current_user)):
+    """Renomme une source : le nouveau titre apparaît partout. Il faut pouvoir la modifier, comme pour la supprimer."""
+    source = get_accessible_source(db, source_id, user, "editor")
+    titre = body.title.strip()
+    if not titre:
+        raise HTTPException(status_code=422, detail="Title cannot be empty")
+    source.title = titre[:300]
+    db.commit()
+    return to_read(source, _count(db, source.id))
 
 
 @router.get("/{source_id}/transcript", response_model=list[TranscriptChunk])

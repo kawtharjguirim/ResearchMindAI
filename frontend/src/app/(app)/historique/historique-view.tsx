@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CountUp } from "@/components/animated-amount";
 import { Icon, type IconName } from "@/components/icons";
-import { Badge, btnSecondary, card, inputPill, type Tone } from "@/components/ui";
+import { useToast } from "@/components/toast";
+import { Badge, btnSecondary, btnSmPrimary, btnSmSecondary, card, inputPill, type Tone } from "@/components/ui";
 import { historiqueApi, type AnswerStatus, type HistoryItem, type HistoryRead, type HistoryType } from "@/lib/historique";
+import { videoApi } from "@/lib/video";
 
 // Présentation de chaque type d'entrée : libellé, icône et couleur.
 const TYPE_META: Record<HistoryType, { label: string; icon: IconName; color: string }> = {
@@ -33,6 +35,13 @@ const FILTRES: [HistoryType | "all", string][] = [
 ];
 
 const PAR_PAGE = 60;
+
+// Actions sur une source de l'historique : épingler, renommer, supprimer.
+type ActionsSource = {
+  onPin: () => void;
+  onRename: (titre: string) => Promise<void>;
+  onDelete: () => void;
+};
 
 // « Today », « Yesterday », ou la date complète.
 function libelleJour(date: Date): string {
@@ -115,11 +124,43 @@ function Chiffre({ icone, libelle, valeur, couleur, index }: { icone: IconName; 
   );
 }
 
-// Une entrée de la chronologie : le type, l'heure, le contenu et un lien vers la page concernée.
-function Entree({ i, index }: { i: HistoryItem; index: number }) {
+// Une entrée de la chronologie : le type, l'heure, le contenu et, pour une source, ses actions.
+function Entree({ i, index, actions }: { i: HistoryItem; index: number; actions?: ActionsSource }) {
   const meta = TYPE_META[i.type];
   const date = new Date(i.when);
   const statut = i.status ? STATUS[i.status] : null;
+  const [modifie, setModifie] = useState(false);
+  const [brouillon, setBrouillon] = useState(i.title);
+  const [occupe, setOccupe] = useState(false);
+
+  function commencerModification() {
+    setBrouillon(i.title);
+    setModifie(true);
+  }
+
+  function annuler() {
+    setBrouillon(i.title);
+    setModifie(false);
+  }
+
+  async function enregistrer() {
+    const titre = brouillon.trim();
+    if (!actions) return;
+    if (!titre || titre === i.title) {
+      annuler();
+      return;
+    }
+    setOccupe(true);
+    try {
+      await actions.onRename(titre);
+      setModifie(false);
+    } catch {
+      // Le message d'erreur est déjà affiché par la page : on reste en mode modification.
+    } finally {
+      setOccupe(false);
+    }
+  }
+
   return (
     <li className="fade-cell relative flex gap-4" style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}>
       <span className="relative mt-1 flex size-9 shrink-0 items-center justify-center rounded-xl" style={{ background: `${meta.color}1a`, color: meta.color }}>
@@ -133,16 +174,86 @@ function Entree({ i, index }: { i: HistoryItem; index: number }) {
           <span aria-hidden>·</span>
           <time dateTime={i.when}>{date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</time>
           {statut && <Badge tone={statut[1]}>{statut[0]}</Badge>}
+          {i.pinned && (
+            <Badge tone="violet">
+              <Icon name="pin" className="size-3" />
+              Pinned
+            </Badge>
+          )}
         </div>
-        <p className={`mt-2 break-words text-sm text-gray-800 dark:text-white/90 ${i.type === "question" ? "italic" : "font-medium"}`}>
-          {i.type === "question" ? `« ${i.title} »` : i.title}
-        </p>
+
+        {modifie ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              autoFocus
+              value={brouillon}
+              maxLength={300}
+              disabled={occupe}
+              aria-label="New title"
+              onChange={(e) => setBrouillon(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") enregistrer();
+                if (e.key === "Escape") annuler();
+              }}
+              className={`${inputPill} h-10 min-w-0 flex-1 px-4 text-sm transition-shadow duration-300 focus:shadow-md focus:shadow-primary-500/10`}
+            />
+            <button type="button" disabled={occupe} onClick={enregistrer} className={`${btnSmPrimary} disabled:opacity-50`}>
+              Save
+            </button>
+            <button type="button" disabled={occupe} onClick={annuler} className={btnSmSecondary}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <p className={`mt-2 break-words text-sm text-gray-800 dark:text-white/90 ${i.type === "question" ? "italic" : "font-medium"}`}>
+            {i.type === "question" ? `« ${i.title} »` : i.title}
+          </p>
+        )}
+
         {i.detail && <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">{i.detail}</p>}
-        {i.link && (
-          <Link href={i.link} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-600 transition hover:underline dark:text-primary-300">
-            Open
-            <Icon name="arrowLeft" className="size-3 rotate-180" />
-          </Link>
+
+        {(i.link || actions) && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {i.link && (
+              <Link href={i.link} className="inline-flex items-center gap-1 px-1 text-xs font-medium text-primary-600 transition hover:underline dark:text-primary-300">
+                Open
+                <Icon name="arrowLeft" className="size-3 rotate-180" />
+              </Link>
+            )}
+            {actions && !modifie && (
+              <>
+                <button
+                  type="button"
+                  onClick={actions.onPin}
+                  aria-pressed={i.pinned}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition ${
+                    i.pinned
+                      ? "bg-primary-50 text-primary-700 hover:bg-primary-100 dark:bg-primary-500/15 dark:text-primary-300"
+                      : "border border-gray-200 text-gray-600 hover:border-primary-200 hover:text-primary-600 dark:border-white/10 dark:text-gray-300"
+                  }`}
+                >
+                  <Icon name="pin" className="size-3.5" />
+                  {i.pinned ? "Unpin" : "Pin"}
+                </button>
+                <button
+                  type="button"
+                  onClick={commencerModification}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-600 transition hover:border-primary-200 hover:text-primary-600 dark:border-white/10 dark:text-gray-300"
+                >
+                  <Icon name="pencil" className="size-3.5" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={actions.onDelete}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-gray-200 px-3 text-xs font-medium text-gray-600 transition hover:border-error-200 hover:text-error-500 dark:border-white/10 dark:text-gray-300"
+                >
+                  <Icon name="x" className="size-3.5" />
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
     </li>
@@ -150,6 +261,7 @@ function Entree({ i, index }: { i: HistoryItem; index: number }) {
 }
 
 export function HistoriqueView() {
+  const toast = useToast();
   const [data, setData] = useState<HistoryRead | null>(null);
   const [erreur, setErreur] = useState("");
   const [filtre, setFiltre] = useState<HistoryType | "all">("all");
@@ -178,10 +290,14 @@ export function HistoriqueView() {
     );
   }, [data, filtre, recherche, periode]);
 
+  // Les entrées épinglées sont en tête ; le reste forme la chronologie.
+  const epinglees = useMemo(() => visibles.filter((i) => i.pinned), [visibles]);
+  const timeline = useMemo(() => visibles.filter((i) => !i.pinned), [visibles]);
+
   // Chronologie groupée par jour ; une page de PAR_PAGE entrées à la fois.
   const jours = useMemo(() => {
     const groupes: { cle: string; titre: string; items: HistoryItem[] }[] = [];
-    for (const i of visibles.slice(0, affiches)) {
+    for (const i of timeline.slice(0, affiches)) {
       const date = new Date(i.when);
       const cle = date.toDateString();
       let groupe = groupes[groupes.length - 1];
@@ -192,7 +308,50 @@ export function HistoriqueView() {
       groupe.items.push(i);
     }
     return groupes;
-  }, [visibles, affiches]);
+  }, [timeline, affiches]);
+
+  // Épingler ou désépingler : l'effet est immédiat, et annulé si le serveur refuse.
+  async function basculerEpingle(i: HistoryItem) {
+    const nouveau = !i.pinned;
+    const marquer = (valeur: boolean) =>
+      setData((d) => (d ? { ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, pinned: valeur } : x)) } : d));
+    marquer(nouveau);
+    try {
+      if (nouveau) await historiqueApi.pin(i.id);
+      else await historiqueApi.unpin(i.id);
+    } catch (err) {
+      marquer(i.pinned);
+      toast((err as Error).message, false);
+    }
+  }
+
+  async function renommer(i: HistoryItem, titre: string) {
+    try {
+      await videoApi.renameSource(i.ref, titre);
+      setData((d) => (d ? { ...d, items: d.items.map((x) => (x.id === i.id ? { ...x, title: titre } : x)) } : d));
+      toast("Source renamed");
+    } catch (err) {
+      toast((err as Error).message, false);
+      throw err;
+    }
+  }
+
+  async function supprimer(i: HistoryItem) {
+    if (!window.confirm(`Delete "${i.title}" and its content?`)) return;
+    try {
+      await videoApi.deleteSource(i.ref);
+      toast("Source deleted");
+      load(); // on relit l'historique : les compteurs et la chronologie suivent
+    } catch (err) {
+      toast((err as Error).message, false);
+    }
+  }
+
+  const actionsPour = (i: HistoryItem): ActionsSource => ({
+    onPin: () => basculerEpingle(i),
+    onRename: (titre) => renommer(i, titre),
+    onDelete: () => supprimer(i),
+  });
 
   const comptes: Record<string, number> = data ? { ...data.counts } : {};
   const repondues = data?.items.filter((i) => i.type === "question" && i.status === "repondu").length ?? 0;
@@ -230,7 +389,14 @@ export function HistoriqueView() {
       )}
 
       <section className={`${card} fade-cell mt-6 p-5 sm:p-6`} style={{ animationDelay: "120ms" }}>
-        <Onglets valeur={filtre} onChange={(f) => { setFiltre(f); setAffiches(PAR_PAGE); }} comptes={comptes} />
+        <Onglets
+          valeur={filtre}
+          onChange={(f) => {
+            setFiltre(f);
+            setAffiches(PAR_PAGE);
+          }}
+          comptes={comptes}
+        />
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 sm:max-w-sm">
@@ -283,7 +449,7 @@ export function HistoriqueView() {
                 Ask a question in the Research assistant or import a source: your activity will appear here.
               </p>
             </div>
-          ) : jours.length === 0 ? (
+          ) : epinglees.length === 0 && jours.length === 0 ? (
             <div className="fade-cell flex flex-col items-center rounded-2xl border border-dashed border-gray-200 p-8 text-center dark:border-white/10">
               <span className="inline-flex size-11 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-white/10">
                 <Icon name="search" className="size-5" />
@@ -303,6 +469,22 @@ export function HistoriqueView() {
             </div>
           ) : (
             <div className="space-y-8">
+              {epinglees.length > 0 && (
+                <div>
+                  <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary-600 dark:text-primary-300">
+                    <Icon name="pin" className="size-3.5" />
+                    Pinned
+                    <span className="rounded-full bg-primary-50 px-2 py-0.5 normal-case tracking-normal tabular-nums text-primary-600 dark:bg-primary-500/15 dark:text-primary-300">
+                      {epinglees.length}
+                    </span>
+                  </h3>
+                  <ol className="space-y-4">
+                    {epinglees.map((i, n) => (
+                      <Entree key={i.id} i={i} index={n} actions={i.type === "source" ? actionsPour(i) : undefined} />
+                    ))}
+                  </ol>
+                </div>
+              )}
               {jours.map((groupe) => (
                 <div key={groupe.cle} className="relative">
                   <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
@@ -314,7 +496,7 @@ export function HistoriqueView() {
                   <span aria-hidden className="absolute bottom-2 left-[17px] top-10 w-px bg-gray-200 dark:bg-white/10" />
                   <ol className="space-y-4">
                     {groupe.items.map((i, n) => (
-                      <Entree key={i.id} i={i} index={n} />
+                      <Entree key={i.id} i={i} index={n} actions={i.type === "source" ? actionsPour(i) : undefined} />
                     ))}
                   </ol>
                 </div>
@@ -323,10 +505,10 @@ export function HistoriqueView() {
           )}
         </div>
 
-        {visibles.length > affiches && (
+        {timeline.length > affiches && (
           <div className="mt-6 flex justify-center">
             <button type="button" onClick={() => setAffiches((n) => n + PAR_PAGE)} className={`${btnSecondary} h-10 px-5`}>
-              Show {Math.min(PAR_PAGE, visibles.length - affiches)} more
+              Show {Math.min(PAR_PAGE, timeline.length - affiches)} more
             </button>
           </div>
         )}

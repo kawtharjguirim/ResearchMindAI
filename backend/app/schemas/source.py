@@ -40,6 +40,11 @@ class AnswerRequest(BaseModel):
         return v
 
 
+class SourceTitleUpdate(BaseModel):
+    """Nouveau titre d'une source (renommage)."""
+    title: str = Field(min_length=1, max_length=300)
+
+
 class UrlSourceCreate(BaseModel):
     """Import d'un lien (YouTube pour l'instant) : seuls la langue et le titre sont facultatifs."""
     url: str = Field(min_length=1, max_length=1000)
