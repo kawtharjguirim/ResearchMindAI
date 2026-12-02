@@ -49,7 +49,27 @@ def _plan_of_price(settings: Settings, price_id: str) -> str | None:
     return None
 
 
-def create_checkout(settings: Settings, user_id: str, plan: str, interval: str) -> str:
+def ensure_customer(db: Session, settings: Settings, user_id: str) -> str:
+    """Renvoie le client Stripe de l'utilisateur, en le créant une seule fois.
+
+    Sans cela, chaque session de paiement crée un nouveau client Stripe, et l'historique affiché
+    ne contient que les factures du dernier client. Le client ne porte que l'identifiant interne."""
+    if not enabled(settings):
+        raise BillingError("Payments are not configured: STRIPE_SECRET_KEY is empty.")
+    sub = _row(db, user_id)
+    if sub.stripe_customer_id:
+        return sub.stripe_customer_id
+    stripe.api_key = settings.stripe_secret_key
+    try:
+        customer = stripe.Customer.create(metadata={"user_id": user_id})
+    except stripe.StripeError as exc:
+        raise BillingError(f"Stripe refused the request: {exc}") from exc
+    sub.stripe_customer_id = customer.id
+    db.commit()
+    return customer.id
+
+
+def create_checkout(settings: Settings, user_id: str, plan: str, interval: str, customer_id: str) -> str:
     """Crée une session Stripe Checkout d'abonnement et renvoie son adresse de paiement."""
     if not enabled(settings):
         raise BillingError("Payments are not configured: STRIPE_SECRET_KEY is empty.")
@@ -62,6 +82,7 @@ def create_checkout(settings: Settings, user_id: str, plan: str, interval: str) 
         session = stripe.checkout.Session.create(
             mode="subscription",
             line_items=[{"price": price, "quantity": 1}],
+            customer=customer_id,
             client_reference_id=user_id,
             metadata={"plan": plan},
             subscription_data={"metadata": {"plan": plan, "user_id": user_id}},
@@ -123,6 +144,19 @@ def _invoice(d: dict) -> dict:
     }
 
 
+def _customer_ids(settings: Settings, user_id: str, stored: str) -> list[str]:
+    """Tous les clients Stripe de l'utilisateur : le client enregistré, et ceux marqués avec son identifiant.
+    La recherche Stripe peut avoir quelques minutes de retard ; le client enregistré est toujours inclus."""
+    ids = {stored}
+    if user_id.replace("-", "").isalnum():  # l'identifiant est mis dans la requête : on le limite aux caractères sûrs
+        try:
+            for customer in stripe.Customer.search(query=f"metadata['user_id']:'{user_id}'", limit=100).data:
+                ids.add(customer.id)
+        except stripe.StripeError:
+            pass
+    return sorted(ids)
+
+
 def overview_details(settings: Settings, sub: Subscription | None) -> dict:
     """Détails lus chez Stripe : période en cours, fin de période, prochain montant et historique des factures.
     Si Stripe ne répond pas, les champs restent vides au lieu de faire échouer la page."""
@@ -146,8 +180,11 @@ def overview_details(settings: Settings, sub: Subscription | None) -> dict:
             details["current_period_start"] = _timestamp(s.get("current_period_start") or item.get("current_period_start"))
             details["current_period_end"] = _timestamp(s.get("current_period_end") or item.get("current_period_end"))
             details["cancel_at_period_end"] = bool(s.get("cancel_at_period_end"))
-        listing = stripe.Invoice.list(customer=sub.stripe_customer_id, limit=24)
-        details["invoices"] = [_invoice(_as_dict(i)) for i in listing.data]
+        invoices = []
+        for customer_id in _customer_ids(settings, sub.user_id, sub.stripe_customer_id):
+            invoices += [_invoice(_as_dict(i)) for i in stripe.Invoice.list(customer=customer_id, limit=24).data]
+        invoices.sort(key=lambda i: i["created"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        details["invoices"] = invoices[:24]
     except stripe.StripeError:
         return details
 
