@@ -7,7 +7,7 @@ import { Icon, type IconName } from "./icons";
 import { Logo } from "./logo";
 import { NotificationsBell } from "./notifications-bell";
 import { ThemeButton } from "./theme";
-import { useToast } from "./toast";
+import { PlanWidget } from "./plan-widget";
 import { getSupabase } from "@/lib/supabase/client";
 
 const NAV: [string, string, IconName][] = [
@@ -33,7 +33,6 @@ function initials(user: ShellUser) {
 export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const toast = useToast();
   const [open, setOpen] = useState(false);
 
   useEffect(() => setOpen(false), [pathname]);
@@ -98,20 +97,7 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
               </nav>
             </div>
             <div className="px-4 pb-6">
-              <div className="widget-bg rounded-2xl px-4 pb-4 pt-5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-gray-800 dark:text-white/90">Student plan</p>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-[#344054] dark:bg-white/10 dark:text-white/70">Free</span>
-                </div>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Free during the beta</p>
-                <button
-                  type="button"
-                  onClick={() => toast("Researcher plan: unlimited projects and every source type")}
-                  className="mt-4 inline-flex text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-300"
-                >
-                  Upgrade to Researcher plan
-                </button>
-              </div>
+              <PlanWidget />
             </div>
           </div>
         </aside>
