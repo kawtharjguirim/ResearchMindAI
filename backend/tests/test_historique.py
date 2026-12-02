@@ -129,3 +129,54 @@ def test_liste_limitee_mais_total_et_compteurs_complets(client, monkeypatch):
     body = client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()
     assert len(body["items"]) == 2 and body["total"] == 3 and body["counts"]["question"] == 3
     assert body["items"][0]["title"] == "Question 0"  # le plus récent d'abord
+
+
+def _source(user_id: str, titre: str) -> str:
+    with SessionLocal() as db:
+        source = Source(user_id=user_id, source_type=SourceType.pdf, title=titre, status=SourceStatus.ready)
+        db.add(source)
+        db.commit()
+        return source.id
+
+
+def _entree_source(client, personne=UTILISATEUR) -> dict:
+    return next(i for i in client.get(f"{API}/me/history", headers=entete(personne)).json()["items"] if i["type"] == "source")
+
+
+def test_epingler_une_source_la_marque_puis_la_desepingle(client):
+    source_id = _source("u1", "Article")
+    r = client.put(f"{API}/me/history/pins/source-{source_id}", headers=entete(UTILISATEUR))
+    assert r.status_code == 204
+    item = _entree_source(client)
+    assert item["pinned"] is True and item["ref"] == source_id
+    # Épingler deux fois ne crée pas de doublon.
+    client.put(f"{API}/me/history/pins/source-{source_id}", headers=entete(UTILISATEUR))
+    assert client.delete(f"{API}/me/history/pins/source-{source_id}", headers=entete(UTILISATEUR)).status_code == 204
+    assert _entree_source(client)["pinned"] is False
+
+
+def test_epingler_refuse_la_source_d_une_autre_personne_et_les_autres_types(client):
+    source_id = _source("u2", "Article d'une autre personne")
+    assert client.put(f"{API}/me/history/pins/source-{source_id}", headers=entete(UTILISATEUR)).status_code == 404
+    assert client.put(f"{API}/me/history/pins/question-abc", headers=entete(UTILISATEUR)).status_code == 422
+
+
+def test_renommer_une_source_change_son_titre_dans_l_historique(client):
+    source_id = _source("u1", "Ancien titre")
+    r = client.patch(f"{API}/sources/{source_id}", json={"title": "  Nouveau titre  "}, headers=entete(UTILISATEUR))
+    assert r.status_code == 200 and r.json()["title"] == "Nouveau titre"
+    assert _entree_source(client)["title"] == "Nouveau titre"
+
+
+def test_titre_vide_refuse_pour_le_renommage(client):
+    source_id = _source("u1", "Article")
+    r = client.patch(f"{API}/sources/{source_id}", json={"title": "    "}, headers=entete(UTILISATEUR))
+    assert r.status_code == 422
+    assert _entree_source(client)["title"] == "Article"
+
+
+def test_supprimer_une_source_la_retire_de_l_historique(client):
+    source_id = _source("u1", "Article")
+    assert client.delete(f"{API}/sources/{source_id}", headers=entete(UTILISATEUR)).status_code == 204
+    body = client.get(f"{API}/me/history", headers=entete(UTILISATEUR)).json()
+    assert body["counts"]["source"] == 0 and body["items"] == []
