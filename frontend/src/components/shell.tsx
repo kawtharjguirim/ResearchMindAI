@@ -10,7 +10,8 @@ import { ThemeButton } from "./theme";
 import { PlanWidget } from "./plan-widget";
 
 // Ordre du menu : Dashboard, My projects, Sources, Research assistant, Research Twin, Knowledge Graph,
-// History, Team, Plan & billing. Library, absente de cet ordre, reste accessible en dernier.
+// History, Team, Plan & billing. Library, absente de cet ordre, reste accessible en dernier, suivie des
+// réglages du profil.
 const NAV: [string, string, IconName][] = [
   ["/dashboard", "Dashboard", "bar"],
   ["/projects", "My projects", "folder"],
@@ -22,6 +23,7 @@ const NAV: [string, string, IconName][] = [
   ["/team", "Team", "users"],
   ["/billing", "Plan & billing", "shield"],
   ["/papers", "Library", "book"],
+  ["/profile", "Profile & settings", "user"],
 ];
 
 export type ShellUser = { email: string | null; name: string | null };
