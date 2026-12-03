@@ -22,4 +22,9 @@ export const historiqueApi = {
   get: () => request<HistoryRead>("/me/history"),
   pin: (entree: string) => request<void>(`/me/history/pins/${encodeURIComponent(entree)}`, { method: "PUT" }),
   unpin: (entree: string) => request<void>(`/me/history/pins/${encodeURIComponent(entree)}`, { method: "DELETE" }),
+  // Titre personnel d'une question ou d'une action du journal (l'objet d'origine ne change pas).
+  rename: (entree: string, titre: string) =>
+    request<void>(`/me/history/entries/${encodeURIComponent(entree)}`, { method: "PATCH", body: JSON.stringify({ title: titre }) }),
+  // Retrait d'une question ou d'une action du journal de l'historique (l'objet d'origine reste en place).
+  hide: (entree: string) => request<void>(`/me/history/entries/${encodeURIComponent(entree)}`, { method: "DELETE" }),
 };
