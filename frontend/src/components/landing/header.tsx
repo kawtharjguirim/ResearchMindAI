@@ -140,7 +140,10 @@ export function LandingHeader() {
             </div>
           </details>
           <ThemeButton />
-          <Link href="/signin" className="whitespace-nowrap text-[15px] font-medium text-gray-800 hover:text-primary-500 dark:text-gray-200 2xl:text-[17px]">
+          <Link
+            href="/signin"
+            className="inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full border border-gray-200 px-5 text-[15px] font-medium text-gray-800 transition hover:border-primary-300 hover:text-primary-600 dark:border-white/15 dark:text-gray-200 dark:hover:text-primary-300 2xl:h-[54px] 2xl:px-6 2xl:text-[17px]"
+          >
             Sign in
           </Link>
           <Link
