@@ -9,12 +9,12 @@ import { NotificationsBell } from "./notifications-bell";
 import { ThemeButton } from "./theme";
 import { PlanWidget } from "./plan-widget";
 
-// Ordre du menu : Dashboard, My projects, Sources, Research assistant, Research Twin, Knowledge Graph,
-// History, Team, Plan & billing. Library, absente de cet ordre, reste accessible en dernier, suivie des
-// réglages du profil.
+// Ordre du menu : Dashboard, My projects, Library, Sources, Research assistant, Research Twin, Knowledge Graph,
+// History, Team, Plan & billing, Profile & settings.
 const NAV: [string, string, IconName][] = [
   ["/dashboard", "Dashboard", "bar"],
   ["/projects", "My projects", "folder"],
+  ["/papers", "Library", "book"],
   ["/sources", "Sources", "library"],
   ["/assistant", "Research assistant", "chat"],
   ["/research-twin", "Research Twin", "layers"],
@@ -22,7 +22,6 @@ const NAV: [string, string, IconName][] = [
   ["/historique", "History", "clock"],
   ["/team", "Team", "users"],
   ["/billing", "Plan & billing", "shield"],
-  ["/papers", "Library", "book"],
   ["/profile", "Profile & settings", "user"],
 ];
 
