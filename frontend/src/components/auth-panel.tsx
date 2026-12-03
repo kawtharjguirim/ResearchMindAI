@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ChatAnime } from "./auth-chat";
 import { Icon } from "./icons";
 import { Logo, LogoMark } from "./logo";
 import { ThemeButton } from "./theme";
@@ -14,45 +15,34 @@ export function AuthLayout({ children, aside }: { children: ReactNode; aside: Re
         {children}
       </div>
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#7A5AF8] to-[#B5B1FF] lg:flex lg:flex-col lg:items-center lg:justify-center lg:px-12">
-        <div className="absolute -right-24 -top-24 size-80 rounded-full bg-white/10" />
-        <div className="absolute -bottom-32 -left-20 size-96 rounded-full bg-[#FF58D5]/20 blur-3xl" />
+        <div className="float-a absolute -right-24 -top-24 size-80 rounded-full bg-white/10" />
+        <div className="float-b absolute -bottom-32 -left-20 size-96 rounded-full bg-[#FF58D5]/20 blur-3xl" />
+        <div className="float-c absolute left-1/3 top-1/4 size-40 rounded-full bg-white/5 blur-2xl" />
         {aside}
       </div>
     </div>
   );
 }
 
-const cite = (n: number) => <span className="rounded bg-primary-50 px-1 text-[10px] font-semibold text-primary-600">[{n}]</span>;
+// Pastilles des types de source qui flottent autour de la démonstration (décor).
+const PASTILLES = [
+  "float-a absolute left-4 top-10 rounded-full bg-white/20 px-3 py-1 text-xs font-medium text-white backdrop-blur",
+  "float-b absolute right-6 top-20 rounded-full bg-white/20 px-3 py-1 text-xs font-medium text-white backdrop-blur",
+  "float-c absolute bottom-40 left-8 rounded-full bg-white/20 px-3 py-1 text-xs font-medium text-white backdrop-blur",
+];
 
 export function SignInAside() {
   return (
     <div className="relative flex w-full flex-col items-center">
-      <div className="floating w-full max-w-[420px] rounded-3xl bg-white p-5 shadow-[0_30px_60px_-20px_rgba(23,31,46,0.45)] dark:bg-dark-secondary">
-        <div className="flex justify-end">
-          <p className="max-w-[85%] rounded-2xl rounded-tr-md bg-gray-100 px-4 py-2.5 text-xs text-gray-800 dark:bg-white/10 dark:text-white/90">
-            Which datasets are used in these papers?
-          </p>
-        </div>
-        <div className="mt-4 flex gap-2.5">
-          <LogoMark className="size-7" />
-          <div className="flex-1 space-y-2.5">
-            <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-300">
-              EyePACS-1 and Messidor-2 {cite(1)}, then APTOS 2019 in the MICCAI talk {cite(3)}.
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {["Gulshan et al. · p. 4", "Fig. 2", "MICCAI · 12:20"].map((c) => (
-                <span key={c} className="rounded-full border border-gray-200 px-2.5 py-0.5 text-[10px] font-medium text-gray-600 dark:border-white/10 dark:text-gray-300">
-                  {c}
-                </span>
-              ))}
-            </div>
-            <p className="flex items-center gap-1.5 text-[10px] font-medium text-[#027A48] dark:text-[#6CE9A6]">
-              <Icon name="shield" className="size-3.5" />3 of 3 claims linked to a source
-            </p>
-          </div>
-        </div>
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        {["PDF", "Video", "Web"].map((texte, i) => (
+          <span key={texte} className={PASTILLES[i]}>
+            {texte}
+          </span>
+        ))}
       </div>
-      <p className="mt-12 max-w-[420px] text-center text-2xl font-semibold leading-snug text-white">
+      <ChatAnime />
+      <p className="fade-cell mt-12 max-w-[420px] text-center text-2xl font-semibold leading-snug text-white" style={{ animationDelay: "250ms" }}>
         Centralize your sources, get evidence-backed answers.
       </p>
     </div>
