@@ -760,4 +760,4 @@ The documents below are written in French.
 
 ---
 
-<p align="center"><strong>ResearchMind AI</strong> · Integrated project 5DS2, ESPRIM · Team DeepMinds</p>
+<p align="center"><strong>ResearchMind AI</strong> kawthar Jguirim </p>
